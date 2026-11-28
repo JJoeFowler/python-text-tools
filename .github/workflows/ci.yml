@@ -1,0 +1,81 @@
+# Runs the repo's four required checks on every pull request into develop or main,
+# on every push to those branches, and on demand from the Actions tab.
+#
+# Each check is its own step, so a failure shows exactly which one failed. A
+# failed step fails its job, and GitHub then skips that job's later steps; no
+# failure is ever turned into a success, as "|| true" would. Fail-fast is off,
+# so the other matrix jobs still finish. The job names below are what the
+# branch rulesets select under "Require status checks to pass", so they must
+# stay stable.
+
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+  # Adds a "Run workflow" button on the Actions tab, to run the checks by hand.
+  workflow_dispatch:
+
+# Contributed code runs with read-only access to the repo. GitHub still gives
+# each job a read-only token, but no project secrets are exposed to it.
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    # Shows as, for example, "checks (windows-latest, Python 3.15)".
+    name: checks (${{ matrix.operating-system }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.operating-system }}
+    strategy:
+      # Let every job finish, so every result is visible.
+      fail-fast: false
+      matrix:
+        # Linux and Windows, because the tools handle line endings differently
+        # on each.
+        operating-system: [ubuntu-latest, windows-latest]
+        # The oldest supported version (the minimum in pyproject.toml) proves the
+        # promise holds; the newest catches anything a new release breaks. Add
+        # each new Python release here; drop one only when the minimum is raised.
+        python-version: ["3.14", "3.15"]
+
+    steps:
+      - name: Check out the code
+        # Pinned to the exact commit of actions/checkout v7.0.1, not a movable tag.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          # Don't leave a login token behind for later steps; none of them push.
+          persist-credentials: false
+
+      - name: Install uv and Python ${{ matrix.python-version }}
+        # Pinned to the exact commit of astral-sh/setup-uv v10.4.0.
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install the development tools from uv.lock
+        run: uv sync --locked
+
+      # After the install, because "uv run" would otherwise install silently
+      # first. It asserts the version, rather than only printing it, so a job
+      # labeled 3.15 can never pass while really testing 3.14. mypy still
+      # checks against 3.14, the minimum in pyproject.toml, on every job.
+      - name: Verify the Python version being tested
+        env:
+          EXPECTED_PYTHON_VERSION: ${{ matrix.python-version }}
+        run: |
+          uv --version
+          uv run --locked python -c "import os, sys; actual = '.'.join(map(str, sys.version_info[:2])); print(sys.version); assert actual == os.environ['EXPECTED_PYTHON_VERSION'], actual"
+
+      - name: Check formatting (Ruff)
+        run: uv run --locked ruff format --check .
+
+      - name: Lint (Ruff)
+        run: uv run --locked ruff check .
+
+      - name: Type-check (mypy, strict)
+        run: uv run --locked mypy .
+
+      - name: Run the tests (pytest)
+        run: uv run --locked pytest

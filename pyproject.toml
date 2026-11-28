@@ -1,20 +1,28 @@
 # Settings for the repository's development environment.
 #
-# This is not an installable package: the tools are plain scripts that run with
-# Python's standard library alone. This file only describes the development tools
-# (Ruff, mypy, and pytest) and their settings, so that `uv sync` can create the
-# same environment on every machine. `uv.lock` records the exact versions.
+# This is not an installable package: the tools are plain scripts. This file
+# lists the libraries the tools use at run time and the development tools (Ruff,
+# mypy, and pytest), with their settings, so that `uv sync` can create the same
+# environment on every machine. `uv.lock` records the exact versions.
 
 [project]
 name = "python-text-tools"
 # Development-environment metadata only: released versions are Git tags. This
 # repo isn't installed as a package, so this value is never bumped per release.
 version = "0.0.0"
-description = "Small, standard-library Python tools for working with text."
+description = "Small Python tools for working with text."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.14"
-dependencies = []
+# Libraries the tools use at run time. Each must meet the dependency rules in
+# CONTRIBUTING.md, including its license and the licenses of what it pulls in.
+dependencies = [
+    # unwrap-markdown: reads Markdown's structure (MIT; needs only mdurl, MIT).
+    "markdown-it-py>=4.2,<5",
+    # unwrap-markdown: a second, independent CommonMark parser that checks
+    # every result reads the same as the original (MIT; no other packages).
+    "marko>=2.1,<3",
+]
 
 [tool.uv]
 # Don't build or install this project; just manage the development tools.
@@ -49,10 +57,17 @@ select = [
     "ANN",  # type hints required on every function
     "D",    # docstrings required on every module, class, and function
     "PTH",  # pathlib rather than os.path
+    "S",    # security problems: Bandit's checks, built into Ruff
 ]
 # Ruff's formatter owns indentation and docstring quoting, so these overlapping
 # lint rules are turned off.
 ignore = ["W191", "E111", "E114", "E117", "D203", "D206", "D300"]
+
+[tool.ruff.lint.per-file-ignores]
+# In tests, assert is how pytest checks results. S101 warns that Python strips
+# assert statements under optimization, which matters in production code but
+# not in tests, which never run that way.
+"**/tests/**" = ["S101"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
@@ -65,7 +80,12 @@ strict = true
 # names, so each tool's src/ and tests/ folders are listed as search paths and
 # every Python file name in the repo is unique. Add both folders for each new tool.
 explicit_package_bases = true
-mypy_path = []
+mypy_path = [
+    "unwrap-markdown/src",
+    "unwrap-markdown/tests",
+    "check-test-comments/src",
+    "check-test-comments/tests",
+]
 # Never type-check scratch space, environments, build output, or test fixtures.
 exclude = [
     '(^|/)(\.venv|\.local|build|dist)(/|$)',
@@ -76,7 +96,7 @@ exclude = [
 # importlib mode avoids clashes between tools' test folders, and pythonpath lets
 # tests import each tool's script directly. Add each new tool's src/ folder here.
 addopts = ["--import-mode=importlib", "--strict-markers"]
-pythonpath = []
+pythonpath = ["unwrap-markdown/src", "check-test-comments/src"]
 testpaths = ["."]
 # Hidden folders (.venv, .local, .git), build output, and every fixtures folder
 # are never searched for tests.

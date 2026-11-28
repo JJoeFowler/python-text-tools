@@ -5,8 +5,9 @@ This file is for AI coding assistants, such as Claude Code and Codex, working in
 ## Read first
 
 1. [commit-message-how-to.md](commit-message-how-to.md): the authoritative rules for approval, branches, commit messages, pull requests, merges, and releases.
-2. [CONTRIBUTING.md](CONTRIBUTING.md): code style, file safety, Markdown, line endings, privacy, and how to run the checks.
-3. [README.md](README.md) and the README of any tool you're working on.
+2. [STYLE.md](STYLE.md): the documentation, comment, naming, and test standard every line of code must meet.
+3. [CONTRIBUTING.md](CONTRIBUTING.md): file safety, Markdown, line endings, privacy, and how to run the checks.
+4. [README.md](README.md) and the README of any tool you're working on.
 
 If anything here conflicts with those documents, they win; flag the conflict to the maintainer. Never treat this summary as permission to skip an approval.
 
@@ -37,5 +38,5 @@ Assistants working for outside contributors may commit and push to those contrib
 
   Never create or update `uv.lock` without approval; if it's out of date, stop and tell the maintainer.
 - **Markdown:** one unwrapped line per prose paragraph. Commit message bodies are wrapped at about 80 columns. Never reformat files under `tests/fixtures/`.
-- **Code:** full descriptive names with no abbreviations, a docstring on every module, class, and function, beginner-friendly comments, full type hints, and the standard library only.
+- **Code and tests:** follow [STYLE.md](STYLE.md): documentation that always says more than the name, specification docstrings written from the intended behavior that pass its implementation test, comments that explain why, full names with no abbreviations, full type hints, well-established libraries under MIT or an equally permissive license as described in [CONTRIBUTING.md](CONTRIBUTING.md#code-style) (never Apache 2.0 or the GPL), and tests named for what they check that say why they exist, in Arrange-Act-Assert form with every section explained. Fix every bug test first: write the test, run it and see it fail, then fix the code and see it pass.
 - **Adding a tool:** create its dash-named folder with a `README.md`, `src/`, and `tests/`, using unique Python file names. In `pyproject.toml`, add its `src/` and `tests/` folders to `mypy_path` and its `src/` folder to `pythonpath`. Add it to the table in README.md. Then run the checks and confirm the new tool's code and tests are actually found (`uv run --locked pytest --collect-only -q`). Don't add `__init__.py` files or change `sys.path` to work around a missed registration.
