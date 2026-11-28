@@ -1,0 +1,18 @@
+# Store ordinary text files with LF line endings in the repository. On checkout,
+# Git converts them according to each person's own settings (for example, CRLF
+# on Windows when core.autocrlf is true).
+* text=auto
+
+# Test fixtures are stored exactly as written, byte for byte. Some deliberately
+# contain CRLF or mixed line endings, trailing spaces, or hard-wrapped text, and
+# normalizing them would destroy what the tests check.
+**/tests/fixtures/** -text
+
+# Files that are never text.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary

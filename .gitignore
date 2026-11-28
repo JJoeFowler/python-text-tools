@@ -1,0 +1,35 @@
+# Python's compiled bytecode
+__pycache__/
+*.py[cod]
+
+# The development environment that uv creates (never committed; recreate it with `uv sync`)
+.venv/
+
+# Caches written by the development tools
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# Coverage and build output, if they're ever produced
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# Local scratch space: approved commit messages, derived body files, review packets,
+# and any other working files that must never be committed
+.local/
+
+# Local environment files and assistant settings, which can hold credentials or paths
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+CLAUDE.local.md
+.coverage.*
+
+# Operating system clutter
+.DS_Store
+Thumbs.db
+desktop.ini

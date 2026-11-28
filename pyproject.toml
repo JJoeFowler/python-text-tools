@@ -1,0 +1,83 @@
+# Settings for the repository's development environment.
+#
+# This is not an installable package: the tools are plain scripts that run with
+# Python's standard library alone. This file only describes the development tools
+# (Ruff, mypy, and pytest) and their settings, so that `uv sync` can create the
+# same environment on every machine. `uv.lock` records the exact versions.
+
+[project]
+name = "python-text-tools"
+# Development-environment metadata only: released versions are Git tags. This
+# repo isn't installed as a package, so this value is never bumped per release.
+version = "0.0.0"
+description = "Small, standard-library Python tools for working with text."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.14"
+dependencies = []
+
+[tool.uv]
+# Don't build or install this project; just manage the development tools.
+package = false
+
+[dependency-groups]
+dev = [
+    "ruff>=0.16",
+    "mypy>=2.3",
+    "pytest>=9.1",
+]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 88
+# Test fixtures are input data, not source code, and .local/ is scratch space:
+# never format or lint either.
+extend-exclude = [".local", "**/tests/fixtures"]
+force-exclude = true
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # Pyflakes: unused imports, undefined names, and similar mistakes
+    "I",    # import sorting
+    "N",    # naming conventions
+    "UP",   # modern Python syntax
+    "B",    # common bugs and design problems
+    "A",    # shadowing Python's built-in names
+    "SIM",  # simpler equivalent code
+    "ANN",  # type hints required on every function
+    "D",    # docstrings required on every module, class, and function
+    "PTH",  # pathlib rather than os.path
+]
+# Ruff's formatter owns indentation and docstring quoting, so these overlapping
+# lint rules are turned off.
+ignore = ["W191", "E111", "E114", "E117", "D203", "D206", "D300"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+# Tool folders use dashes (unwrap-markdown/), which aren't valid Python package
+# names, so each tool's src/ and tests/ folders are listed as search paths and
+# every Python file name in the repo is unique. Add both folders for each new tool.
+explicit_package_bases = true
+mypy_path = []
+# Never type-check scratch space, environments, build output, or test fixtures.
+exclude = [
+    '(^|/)(\.venv|\.local|build|dist)(/|$)',
+    '(^|/)tests/fixtures(/|$)',
+]
+
+[tool.pytest.ini_options]
+# importlib mode avoids clashes between tools' test folders, and pythonpath lets
+# tests import each tool's script directly. Add each new tool's src/ folder here.
+addopts = ["--import-mode=importlib", "--strict-markers"]
+pythonpath = []
+testpaths = ["."]
+# Hidden folders (.venv, .local, .git), build output, and every fixtures folder
+# are never searched for tests.
+norecursedirs = [".*", "build", "dist", "*.egg", "node_modules", "fixtures", "venv"]
