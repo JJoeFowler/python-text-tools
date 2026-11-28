@@ -696,20 +696,23 @@ def summarize_tokens(
 
     Returns:
         One entry per token, with consecutive text and soft breaks merged into
-        a single ("text", ...) entry.
+        a single ("text", ...) entry. Each run's pieces are collected and
+        joined once when the run ends; adding each piece to the run so far
+        would copy the whole run every time, which made long paragraphs
+        quadratic (Copilot's review of pull request 1).
     """
     summary: list[tuple[object, ...]] = []
+    text_run: list[str] = []
     for token in tokens:
         is_text_like = token.type in ("text", "softbreak") or (
             token.type == "hardbreak" and join_trailing_space_breaks
         )
         if is_text_like:
-            text = token.content if token.type == "text" else " "
-            if summary and summary[-1][0] == "text":
-                summary[-1] = ("text", str(summary[-1][1]) + text)
-            else:
-                summary.append(("text", text))
+            text_run.append(token.content if token.type == "text" else " ")
             continue
+        if text_run:
+            summary.append(("text", "".join(text_run)))
+            text_run = []
         summary.append(
             (
                 token.type,
@@ -723,17 +726,19 @@ def summarize_tokens(
                 summarize_tokens(token.children or [], join_trailing_space_breaks),
             )
         )
+    if text_run:
+        summary.append(("text", "".join(text_run)))
     return tuple(summary)
 
 
 def second_reading_signature(text: str, join_trailing_space_breaks: bool) -> object:
     """Summarize what a document means under a second, independent parser.
 
-    markdown-it-py isn't perfect: inside a list item, for example, it ends a
-    <pre> block at a blank line, where the CommonMark specification, and the
-    marko and pandoc parsers, keep the block going. A join it approves there
-    would change the document for every renderer that follows the
-    specification. So every result is also read with marko, a separate
+    No parser is perfect: before version 4.3.0, markdown-it-py ended a <pre>
+    block inside a list item at a blank line, where the CommonMark
+    specification, and the marko and pandoc parsers, keep the block going. A
+    join approved there would change the document for every renderer that
+    follows the specification. So every result is also read with marko, a separate
     pure-Python CommonMark parser written independently of markdown-it, and a
     join is kept only if both parsers read the document the same before and
     after. Two parsers that share a mistake can still both be wrong, but a
@@ -743,8 +748,11 @@ def second_reading_signature(text: str, join_trailing_space_breaks: bool) -> obj
     attributes, such as a list's tightness or a link's destination and
     title, and its children, nested. Attributes starting with "_", and
     blank-line elements, record source positions, which joining changes, so
-    they are left out. Text and soft breaks merge into one run of text, with
-    each soft break as a space; with join_trailing_space_breaks, hard breaks
+    they are left out, as are attributes ending in "_span" or "_spans", where
+    marko 2.2 began recording positions; when that version added them, every
+    join that removed indentation was refused, because its positions moved.
+    Text and soft breaks merge into one run of text, with each soft break as
+    a space; with join_trailing_space_breaks, hard breaks
     count as spaces too. Link reference definitions are included.
 
     Args:
@@ -767,13 +775,18 @@ def second_reading_signature(text: str, join_trailing_space_breaks: bool) -> obj
             sorted(
                 (name, repr(value))
                 for name, value in vars(element).items()
-                if name not in ("children", "inline_body") and not name.startswith("_")
+                if name not in ("children", "inline_body")
+                and not name.startswith("_")
+                and not name.endswith(("_span", "_spans"))
             )
         )
         children = getattr(element, "children", None)
         if not isinstance(children, list):
             return (type(element).__name__, attributes, repr(children))
         summary: list[tuple[object, ...]] = []
+        # Each run of text is collected in pieces and joined once, as in
+        # summarize_tokens, so a long paragraph isn't copied per soft break.
+        text_run: list[str] = []
         for child in children:
             if isinstance(child, block.BlankLine):
                 continue
@@ -781,13 +794,14 @@ def second_reading_signature(text: str, join_trailing_space_breaks: bool) -> obj
                 child.soft or join_trailing_space_breaks
             )
             if is_break or isinstance(child, inline.RawText) and child.escape:
-                text = " " if is_break else str(child.children)
-                if summary and summary[-1][0] == "text":
-                    summary[-1] = ("text", str(summary[-1][1]) + text)
-                else:
-                    summary.append(("text", text))
+                text_run.append(" " if is_break else str(child.children))
                 continue
+            if text_run:
+                summary.append(("text", "".join(text_run)))
+                text_run = []
             summary.append(summarize(child))
+        if text_run:
+            summary.append(("text", "".join(text_run)))
         return (type(element).__name__, attributes, tuple(summary))
 
     return summarize(marko.Markdown().parse(text))
@@ -1004,6 +1018,7 @@ def path_passes_through_link(file_path: Path) -> bool:
 def replace_file_safely(
     file_path: Path,
     expected_bytes: bytes,
+    expected_identity: tuple[int, int],
     new_bytes: bytes,
 ) -> None:
     """Replace a file's contents without ever leaving it half written.
@@ -1021,9 +1036,13 @@ def replace_file_safely(
        quietly change who can read or run the file. Other metadata, such as
        the owner, extended attributes, and hard links to the original, isn't
        carried over.
-    4. Check that the original still has the bytes it had when it was read.
-       Otherwise refuse, so a save made by an editor while the tool ran isn't
-       overwritten.
+    4. Check that the original is still the file that was read: a regular
+       file, not a link, with the same identity (device and file number) and
+       the same bytes. Otherwise refuse, so a save made by an editor while
+       the tool ran isn't overwritten, and neither is a different file or
+       link put in its place, even one with the same bytes. That is the rule
+       in CONTRIBUTING.md; only the file itself is checked, not the folders
+       on its path.
     5. Swap the temporary file into the original's place with Path.replace.
 
     Limits, stated honestly: this protects against ordinary concurrent edits,
@@ -1046,11 +1065,13 @@ def replace_file_safely(
     Args:
         file_path: The file to replace. It must exist and be a regular file.
         expected_bytes: The contents the file had when it was read.
+        expected_identity: The file's (st_dev, st_ino) from os.lstat, taken
+            when it was read.
         new_bytes: The contents to write.
 
     Raises:
-        FileChangedDuringRunError: If the file's bytes changed after it was
-            read.
+        FileChangedDuringRunError: If the file was changed, replaced, or
+            turned into a link after it was read.
         OSError: If the temporary file can't be written, or the swap fails,
             as it can on Windows when another program has the file open.
     """
@@ -1071,7 +1092,16 @@ def replace_file_safely(
             temporary_file.flush()
             os.fsync(temporary_file.fileno())
         shutil.copymode(file_path, temporary_path)
-        if file_path.read_bytes() != expected_bytes:
+        current_status = file_path.lstat()
+        is_same_file = (
+            stat.S_ISREG(current_status.st_mode)
+            and (
+                current_status.st_dev,
+                current_status.st_ino,
+            )
+            == expected_identity
+        )
+        if not is_same_file or file_path.read_bytes() != expected_bytes:
             raise FileChangedDuringRunError
         temporary_path.replace(file_path)
     except BaseException as original_error:
@@ -1194,7 +1224,8 @@ def process_file(
     if path_passes_through_link(file_path):
         return skipped("is, or is inside, a symbolic link")
     try:
-        if not stat.S_ISREG(file_path.lstat().st_mode):
+        status_when_read = file_path.lstat()
+        if not stat.S_ISREG(status_when_read.st_mode):
             return skipped("isn't a regular file")
         original_bytes = file_path.read_bytes()
     except OSError as read_error:
@@ -1232,7 +1263,12 @@ def process_file(
 
     if write_changes:
         try:
-            replace_file_safely(file_path, original_bytes, new_bytes)
+            replace_file_safely(
+                file_path,
+                original_bytes,
+                (status_when_read.st_dev, status_when_read.st_ino),
+                new_bytes,
+            )
         except FileChangedDuringRunError as changed_error:
             notes = "".join(
                 f"; {note}" for note in getattr(changed_error, "__notes__", ())

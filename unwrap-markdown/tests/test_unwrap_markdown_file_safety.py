@@ -159,8 +159,12 @@ def test_find_markdown_files_when_markdown_name_is_not_regular_file_skips_it(
     # Arrange: a named pipe called "notes.md" in a searched folder. The test
     # checks the search only, never reading the pipe, so even the old code
     # couldn't hang here.
+    # The skip marker above keeps this off Windows at run time; the platform
+    # check tells the type checker the same, since os.mkfifo doesn't exist
+    # there.
     pipe_path = tmp_path / "notes.md"
-    os.mkfifo(pipe_path)
+    if sys.platform != "win32":
+        os.mkfifo(pipe_path)
 
     # Act: search the folder for Markdown files.
     markdown_files, skipped_reports = find_markdown_files([tmp_path])
@@ -258,7 +262,10 @@ def test_replace_file_safely_when_cleanup_also_fails_raises_the_original_error(
     # Act and Assert: combined, because pytest.raises has to wrap the call.
     # The swap's PermissionError must come out, not the cleanup's OSError.
     with pytest.raises(PermissionError, match="swap refused"):
-        replace_file_safely(markdown_file, b"one\ntwo\n", b"one two\n")
+        status = markdown_file.lstat()
+        replace_file_safely(
+            markdown_file, b"one\ntwo\n", (status.st_dev, status.st_ino), b"one two\n"
+        )
 
     # Assert: the original file is intact.
     assert markdown_file.read_bytes() == b"one\ntwo\n"
@@ -443,3 +450,59 @@ def test_process_file_when_cleanup_fails_reports_the_leftover_temporary_file(
     assert len(leftover_files) == 1
     assert leftover_files[0].name in report.problem_description
     assert markdown_file.read_bytes() == b"one\ntwo\n"
+
+
+@pytest.mark.parametrize("replacement", ["same-bytes-new-file", "symbolic-link"])
+def test_process_file_when_file_is_replaced_before_swap_refuses_to_overwrite(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: str
+) -> None:
+    """A file replaced after it was read is never overwritten, even with same bytes.
+
+    Copilot's review of pull request 1, "Verify the original file identity
+    before swapping": CONTRIBUTING.md requires every tool to check that a file
+    hasn't changed, been replaced, or become a symbolic link since it was
+    read, but only its bytes were checked. A different file with the same
+    bytes, or a link to one, passed and was overwritten. This failed before
+    the identity check was restored. Only the file itself is checked, not the
+    folders on its path, which the tool deliberately doesn't defend.
+
+    Args:
+        tmp_path: A fresh folder from pytest.
+        monkeypatch: pytest's fixture for replacing os.fsync during the write.
+        replacement: What takes the file's place: a new regular file with the
+            same bytes, or a symbolic link to such a file.
+    """
+    # Arrange: a wrapped file, and os.fsync, which runs while the temporary
+    # file is written and before the swap, replaced by one that also swaps the
+    # original for a different file holding the very same bytes, so a check of
+    # bytes alone can't tell.
+    markdown_file = tmp_path / "notes.md"
+    markdown_file.write_bytes(b"one\ntwo\n")
+    other_file = tmp_path / "elsewhere.txt"
+    other_file.write_bytes(b"one\ntwo\n")
+    real_fsync = os.fsync
+
+    def fsync_then_replace_file(file_descriptor: int) -> None:
+        """Flush as usual, then put a different file in the original's place."""
+        real_fsync(file_descriptor)
+        if replacement == "symbolic-link":
+            markdown_file.unlink()
+            create_symbolic_link(markdown_file, other_file)
+        else:
+            stand_in = tmp_path / "stand-in.md"
+            stand_in.write_bytes(b"one\ntwo\n")
+            stand_in.replace(markdown_file)
+
+    monkeypatch.setattr(os, "fsync", fsync_then_replace_file)
+
+    # Act: process the file with writing allowed, the only mode that swaps.
+    report = process_file(markdown_file, "lf", False, write_changes=True)
+
+    # Assert: the file was skipped as changed, the replacement still holds the
+    # original bytes rather than the unwrapped text, a link is still a link,
+    # and the file it points to is untouched.
+    assert report.outcome is FileOutcome.SKIPPED
+    assert "changed" in report.problem_description
+    assert markdown_file.read_bytes() == b"one\ntwo\n"
+    assert markdown_file.is_symlink() == (replacement == "symbolic-link")
+    assert other_file.read_bytes() == b"one\ntwo\n"

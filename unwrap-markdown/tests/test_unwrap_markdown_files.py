@@ -384,7 +384,13 @@ def test_replace_file_safely_when_file_changed_since_read_refuses(
     # The replacement must raise FileChangedDuringRunError, because the
     # contents no longer match what was read.
     with pytest.raises(FileChangedDuringRunError):
-        replace_file_safely(markdown_file, b"what was read\n", b"new\n")
+        status = markdown_file.lstat()
+        replace_file_safely(
+            markdown_file,
+            b"what was read\n",
+            (status.st_dev, status.st_ino),
+            b"new\n",
+        )
 
     # Assert: the other edit survived, and no temporary file was left behind.
     assert markdown_file.read_bytes() == b"edited by someone else\n"

@@ -198,6 +198,83 @@ def test_find_aaa_problems_when_parametrized_arrange_is_empty_reports_none() -> 
     assert problems == []
 
 
+@pytest.mark.parametrize(
+    "signature",
+    [
+        # Copilot's review of pull request 1: a keyword-only parameter isn't in
+        # function.args.args, so only positional ones were counted.
+        pytest.param("*, markdown: str", id="keyword-only"),
+        # The same for a positional-only parameter.
+        pytest.param("markdown: str, /", id="positional-only"),
+    ],
+)
+def test_find_aaa_problems_when_parameter_is_not_positional_allows_empty_arrange(
+    signature: str,
+) -> None:
+    """Any kind of parameter allows the empty Arrange, not only positional ones.
+
+    Copilot's review of pull request 1, "Include keyword-only parameters in
+    the Arrange-section check": the documented exception is for a test whose
+    input comes from parameters, but only ordinary positional parameters were
+    counted, so a keyword-only or positional-only one was reported as an
+    empty Arrange. Both rows failed before the fix.
+
+    Args:
+        signature: The test function's parameter list, from the table.
+    """
+    # Arrange: a test taking its one parameter in the row's form, with an
+    # explained Arrange comment and no statement under it, the shape the
+    # exception allows.
+    module_source = (
+        f"def test_example({signature}) -> None:\n"
+        "    # Arrange: the document comes from the table, chosen for a reason\n\n"
+        "    # Act: the call under test\n    x = markdown\n"
+        "    # Assert: what the result proves\n    assert x\n"
+    )
+
+    # Act: run the per-function check, the same one the repository-wide check
+    # applies to every real test.
+    problems = find_aaa_problems(module_source, "test_example")
+
+    # Assert: no problem, so every parameter kind counts as supplying input.
+    assert problems == []
+
+
+def test_find_test_files_when_folders_are_excluded_by_pytest_skips_them(
+    tmp_path: Path,
+) -> None:
+    """Folders pytest never collects from are never searched for tests either.
+
+    Copilot's review of pull request 1, "Prune excluded directories during
+    recursive discovery": the search found test_*.py files inside fixtures
+    folders, where test data may be deliberately malformed, and walked into
+    hidden folders such as .venv, full of installed packages' tests, before
+    filtering them out. This failed before the fix, on the fixtures file.
+
+    Args:
+        tmp_path: A fresh folder from pytest to build the tree in.
+    """
+    # Arrange: a real test file, and test-named files in a fixtures folder, a
+    # hidden virtual environment, and a build folder, which pytest's settings
+    # in pyproject.toml exclude.
+    tests_folder = tmp_path / "tool" / "tests"
+    for folder in (
+        tests_folder / "fixtures",
+        tmp_path / ".venv" / "lib",
+        tmp_path / "build",
+    ):
+        folder.mkdir(parents=True)
+        (folder / "test_ignored.py").write_text("", encoding="utf-8")
+    real_test = tests_folder / "test_real.py"
+    real_test.write_text("", encoding="utf-8")
+
+    # Act: search the whole tree, as the repository-wide check does.
+    test_files = find_test_files([tmp_path])
+
+    # Assert: only the real test file was found.
+    assert test_files == [real_test]
+
+
 def test_find_unsupported_tests_when_test_class_or_async_test_reports_them() -> None:
     """Test classes and async tests are reported, since the check can't see them.
 

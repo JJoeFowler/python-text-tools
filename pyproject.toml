@@ -57,10 +57,17 @@ select = [
     "ANN",  # type hints required on every function
     "D",    # docstrings required on every module, class, and function
     "PTH",  # pathlib rather than os.path
+    "S",    # security problems: Bandit's checks, built into Ruff
 ]
 # Ruff's formatter owns indentation and docstring quoting, so these overlapping
 # lint rules are turned off.
 ignore = ["W191", "E111", "E114", "E117", "D203", "D206", "D300"]
+
+[tool.ruff.lint.per-file-ignores]
+# In tests, assert is how pytest checks results. S101 warns that Python strips
+# assert statements under optimization, which matters in production code but
+# not in tests, which never run that way.
+"**/tests/**" = ["S101"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

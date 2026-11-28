@@ -13,10 +13,11 @@ says. Those stay review questions, and passing this check is no evidence on
 them. Its known structural gaps are listed in its README.
 
 What it inspects: every file named test_*.py in the folders given, searched
-recursively, skipping folders whose names start with a dot, such as .venv and
-.git. In each file, every module-level function named test_* is checked. That
-is the only layout supported: a test class (a class named Test*) or an async
-test would escape the check, so finding one is itself reported.
+recursively without entering the folders pytest skips (see find_test_files),
+such as .venv, .git, and fixtures folders. In each file, every module-level
+function named test_* is checked. That is the only layout supported: a test
+class (a class named Test*) or an async test would escape the check, so
+finding one is itself reported.
 
 Usage, from the repository root:
     uv run --locked python check-test-comments/src/check_test_comments.py \
@@ -30,6 +31,7 @@ can't pass silently), and 2 for an invalid command line.
 import argparse
 import ast
 import io
+import os
 import re
 import sys
 import tokenize
@@ -141,7 +143,12 @@ def find_aaa_problems(module_source: str, function_name: str) -> list[str]:
             and isinstance(statement.value.value, str)
         )
     ]
-    has_parameters = bool(function.args.args)
+    # Any kind of parameter counts: positional, positional-only, or
+    # keyword-only. Counting only function.args.args missed the other two.
+    arguments = function.args
+    has_parameters = bool(
+        arguments.posonlyargs or arguments.args or arguments.kwonlyargs
+    )
     for position, (label, explanation, line_number) in enumerate(sections):
         if WORD_PATTERN.search(explanation) is None:
             problems.append(
@@ -209,33 +216,54 @@ def check_test_file(module_source: str) -> list[str]:
     return problems
 
 
+# Folders never searched for tests, matching pytest's norecursedirs setting in
+# pyproject.toml, so the check sees exactly the tests pytest runs. Folders whose
+# names start with a dot, such as .git and .venv, are skipped too, as are
+# folders ending in ".egg".
+EXCLUDED_FOLDER_NAMES = frozenset({"build", "dist", "node_modules", "fixtures", "venv"})
+
+
 def find_test_files(input_paths: list[Path]) -> list[Path]:
     """Find the test files to check under the paths given.
 
     A file is taken as given, whatever its name, since naming it says it
     should be checked. A folder is searched recursively for files named
-    test_*.py, skipping any folder whose name starts with a dot, such as .git
-    and .venv, whose contents aren't the project's tests.
+    test_*.py, without entering any folder pytest wouldn't collect from:
+    those named in EXCLUDED_FOLDER_NAMES, those whose names start with a dot,
+    and those ending in ".egg". Test data in a fixtures folder may be
+    deliberately malformed, and a virtual environment is full of installed
+    packages' tests; neither is this project's tests. Those folders are left
+    out as the search goes, not filtered afterwards, so a large .venv isn't
+    walked at all.
 
     Args:
         input_paths: Files and folders from the command line.
 
     Returns:
-        The test files, each once, in sorted order within each folder.
+        The test files, each once, sorted within each folder given.
     """
     test_files: list[Path] = []
     for input_path in input_paths:
-        if input_path.is_dir():
-            test_files.extend(
-                test_file
-                for test_file in sorted(input_path.rglob("test_*.py"))
-                if not any(
-                    part.startswith(".")
-                    for part in test_file.relative_to(input_path).parts[:-1]
-                )
-            )
-        else:
+        if not input_path.is_dir():
             test_files.append(input_path)
+            continue
+        found: list[Path] = []
+        for folder, subfolder_names, file_names in os.walk(input_path):
+            # Changing the list in place is how os.walk is told not to enter
+            # a folder.
+            subfolder_names[:] = [
+                name
+                for name in subfolder_names
+                if name not in EXCLUDED_FOLDER_NAMES
+                and not name.startswith(".")
+                and not name.endswith(".egg")
+            ]
+            found.extend(
+                Path(folder) / name
+                for name in file_names
+                if name.startswith("test_") and name.endswith(".py")
+            )
+        test_files.extend(sorted(found))
     return list(dict.fromkeys(test_files))
 
 

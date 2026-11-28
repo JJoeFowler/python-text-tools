@@ -26,7 +26,7 @@ From the repository root:
 uv run --locked python check-test-comments/src/check_test_comments.py PATH [PATH ...]
 ```
 
-Each `PATH` is a test file or a folder. Folders are searched recursively for `test_*.py` files, skipping folders whose names start with a dot, such as `.git` and `.venv`. It needs only the Python standard library, so it can be copied into or run against another project too.
+Each `PATH` is a test file or a folder. Folders are searched recursively for `test_*.py` files, without entering the folders pytest skips here: those whose names start with a dot, such as `.git` and `.venv`, and those named `build`, `dist`, `node_modules`, `fixtures`, or `venv`, or ending in `.egg`. Test data in a fixtures folder may be deliberately malformed. It needs only the Python standard library, so it can be copied into or run against another project too.
 
 Each problem is printed with its file, test, and line, followed by a summary.
 

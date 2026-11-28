@@ -17,7 +17,9 @@ the same on every operating system.
 import time
 from pathlib import Path
 
+import markdown_it
 import pytest
+import unwrap_markdown
 from unwrap_markdown import (
     FileOutcome,
     UnsupportedLineEndingError,
@@ -1720,26 +1722,38 @@ def test_unwrap_text_when_renderers_read_moved_line_differently_keeps_it(
     assert result.line_breaks_removed == 0
 
 
+# The version of markdown-it-py actually imported, as numbers, such as (4, 3),
+# for the marker below. The module's own version is used rather than the
+# installed package's metadata, which can name a different copy.
+MARKDOWN_IT_PY_VERSION = tuple(
+    int(part) for part in markdown_it.__version__.split(".")[:2]
+)
+
+
 @pytest.mark.xfail(
+    MARKDOWN_IT_PY_VERSION < (4, 3),
     strict=True,
     reason=(
-        "markdown-it-py ends an HTML block at a blank line inside a list item: "
-        "https://github.com/markdown-it/markdown-it/issues/1144, fix pending in "
-        "https://github.com/executablebooks/markdown-it-py/pull/406"
+        "markdown-it-py before 4.3.0 ends an HTML block at a blank line inside a "
+        "list item (markdown-it#1144, fixed by executablebooks/markdown-it-py#406)"
     ),
 )
 def test_markdown_it_py_when_list_item_holds_html_with_blank_line_keeps_one_block() -> (
     None
 ):
-    """Canary: fails, as expected, while markdown-it-py still has this known bug.
+    """markdown-it-py reads HTML with a blank line in a list item as one block.
 
-    This tests the library, not the tool. Inside a list item, markdown-it-py
-    ends a <pre> block at a blank line, where the CommonMark specification,
-    marko, and pandoc keep it going to "</pre>". The tool is protected anyway:
-    its second check, with marko, refuses the joins that the bug would allow,
-    as the "pre-inside-list-item" row of the raw HTML test shows. Because it
-    is marked strict, this test turns into a failure the day an upgrade fixes
-    the bug, as a reminder to note the fix here and in the README.
+    This tests the library, not the tool. Before version 4.3.0,
+    markdown-it-py ended a <pre> block inside a list item at a blank line,
+    where the CommonMark specification, marko, and pandoc keep it going to
+    "</pre>" (markdown-it#1144). 4.3.0 fixed it (markdown-it-py#406), which
+    the first CI run showed when this test, then a strict expected failure
+    on every version, unexpectedly passed. As Copilot's review of pull
+    request 1 suggested, the failure is now expected only before 4.3, which
+    the version range still allows: there it is still a strict canary, and
+    on the locked version it checks that the fix stays in place. The tool
+    doesn't depend on it either way: its marko check refuses such joins, as
+    the "pre-inside-list-item" row of the raw HTML test shows.
     """
     # Arrange: a list item holding a <pre> block with a blank line inside it,
     # and markdown-it-py set up as the tool uses it.
@@ -1752,7 +1766,44 @@ def test_markdown_it_py_when_list_item_holds_html_with_blank_line_keeps_one_bloc
     token_types = [token.type for token in parser.parse(markdown)]
 
     # Assert: the specification's reading, one HTML block and no paragraph
-    # after the blank line. markdown-it-py currently makes two HTML blocks
-    # around a paragraph, so this fails, which the xfail marker expects.
+    # after the blank line; before 4.3.0, markdown-it-py made two HTML blocks
+    # around a paragraph here.
     assert token_types.count("html_block") == 1
     assert "paragraph_open" not in token_types[token_types.index("html_block") :]
+
+
+def test_signatures_when_paragraph_is_long_take_time_proportional_to_length() -> None:
+    """Both parse checks take time in proportion to a paragraph's length.
+
+    Copilot's review of pull request 1, "Avoid quadratic copying" in the
+    primary and independent-parser summaries: each merged text run was rebuilt
+    by copying everything before it, once per soft break, so a 64,000-line
+    paragraph took about ten seconds in each check. The joining itself was
+    already linear (third review, finding 8); this covers the checks that run
+    after it. Four times the lines should take about four times as long; the
+    copying made it fifteen to forty times. The quickest of three runs is
+    used, to ignore one-off delays. This failed before the fix.
+    """
+    # Arrange: two ordinary paragraphs, one four times as long as the other,
+    # large enough that copying a growing prefix dominates the parse time.
+    parser = unwrap_markdown.create_markdown_parser()
+    short_text = "ordinary prose line of text\n" * 10000
+    long_text = "ordinary prose line of text\n" * 40000
+
+    # Act: time the quickest of three runs of both checks at each size.
+    def quickest_time(text: str) -> float:
+        """Return the shortest of three timed runs of both checks, in seconds."""
+        timings = []
+        for _ in range(3):
+            start = time.perf_counter()
+            unwrap_markdown.parse_signature(text, parser, False)
+            unwrap_markdown.second_reading_signature(text, False)
+            timings.append(time.perf_counter() - start)
+        return min(timings)
+
+    short_time = quickest_time(short_text)
+    long_time = quickest_time(long_text)
+
+    # Assert: four times the lines took less than eight times as long, room
+    # for noise above linear's four, below what the copying produced.
+    assert long_time < 8 * short_time

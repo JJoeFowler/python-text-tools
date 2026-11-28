@@ -1,0 +1,60 @@
+# Runs Bandit, a security scanner for Python, on every pull request into
+# develop or main, on pushes to both, weekly, and on demand, and shows what it
+# finds in the repository's Security tab and as code-scanning annotations on
+# the pull request.
+#
+# Ruff already runs Bandit's checks, as its "S" rules, and that is what blocks
+# a pull request: a finding fails CI's lint step. This workflow adds
+# visibility, not a second gate: it reports with exit_zero, so a finding shows
+# on the pull request without failing this job twice over.
+#
+# Adapted from GitHub's Bandit starter workflow. Bandit (PyCQA) is Apache 2.0
+# licensed and the action (shundor/python-bandit-scan) is ISC; both only run
+# here on GitHub's machines and are never installed with the tools, so the
+# dependency rules in CONTRIBUTING.md, which cover what the tools ship with,
+# don't apply. The action installs the newest Bandit on each run.
+
+name: Bandit
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+  schedule:
+    # Weekly, so a new Bandit check is applied to unchanged code too.
+    - cron: "26 16 * * 6"
+  # Adds a "Run workflow" button on the Actions tab.
+  workflow_dispatch:
+
+# Nothing by default; the job asks for only what it needs.
+permissions: {}
+
+jobs:
+  bandit:
+    runs-on: ubuntu-latest
+    permissions:
+      # To check out the code.
+      contents: read
+      # To upload the findings to code scanning.
+      security-events: write
+      # For the upload step to read this run's status.
+      actions: read
+    steps:
+      # Both actions are pinned to exact commits, like CI's, so a moved tag
+      # can't change what runs here.
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scan with Bandit
+        uses: shundor/python-bandit-scan@ab1d87dfccc5a0ffab88be3aaac6ffe35c10d6cd
+        with:
+          # Report only; Ruff's S rules are what fail a pull request.
+          exit_zero: true
+          # B101 flags every assert. In pytest, assert is how a test checks
+          # its result, so it would flag every test; Ruff's S101 still
+          # applies to assert outside the tests.
+          skips: B101
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
