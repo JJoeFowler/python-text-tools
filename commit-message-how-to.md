@@ -51,11 +51,14 @@ Both branches are protected by GitHub rulesets that:
 
 - require a pull request for every change, with no bypass for anyone, including the maintainer;
 - block force pushes and branch deletion;
-- allow only squash merges into `develop`, and only merge commits into `main`;
+- allow squash merges or merge commits into `develop`, and only merge commits into `main`;
 - require zero approving reviews while there is a single maintainer, because GitHub doesn't let the author of a pull request approve it. The maintainer's explicit approval is still mandatory; it just isn't recorded as a GitHub review;
-- require the automated checks, once they exist.
+- require the automated checks, once they exist;
+- require all review conversations to be resolved before merging.
 
-Rebase merges are turned off. Linear-history enforcement stays off on `main`, because releases are merge commits.
+On `develop`, GitHub Copilot also reviews each pull request automatically, including drafts but not every new push (re-request a review by hand when it's needed); this is advice, not a gate.
+
+Rebase merges are turned off. Linear-history enforcement stays off on both `main` and `develop`, because merge commits are allowed on both.
 
 **Don't require branches to be up to date.** Leave "Require branches to be up to date before merging" off on both branches. Each release merge commit exists only on `main`, never on `develop`, so requiring it on `main` would block the next release, and merging `main` back into `develop` isn't part of this workflow. On `develop`, the combined result is checked before merging instead. Don't use a merge queue or auto-merge, and keep `main` as the default branch.
 
@@ -65,7 +68,7 @@ Rebase merges are turned off. Linear-history enforcement stays off on `main`, be
 
 **When the setup phase ends.** The setup exception ends once the first testable tool, with its locked environment, has passed all four checks. Until then, each setup change is approved explicitly and any check that can't yet run is recorded as unavailable. Don't create a meaningless test just to make an empty repo look healthy.
 
-**When CI is added.** The automated checks run on pull requests into both `develop` and `main`, and on pushes to both, on Linux and Windows, with Python 3.14. They run `uv sync --locked` and the four check commands, with no path filters, so every pull request reports. They run with read-only permissions and no secrets, never execute contributed code in a privileged `pull_request_target` workflow, and pin external actions to reviewed commit SHAs. Required check names are switched on only after real runs have succeeded.
+**When CI is added.** The automated checks run on pull requests into both `develop` and `main`, and on pushes to both, on Linux and Windows, with Python 3.14 and 3.15. The oldest version tested is the supported minimum; add each newer Python release to the matrix, and remove an old one only after the maintainer approves raising the minimum. They run `uv sync --locked` and the four check commands, with no path filters, so every pull request reports. They run with read-only permissions and no secrets, never execute contributed code in a privileged `pull_request_target` workflow, and pin external actions to reviewed commit SHAs. Required check names are switched on only after real runs have succeeded.
 
 **Test before relying on it.** In a throwaway repository with the same protection settings, run a feature squash into `develop`, a release into `main`, a second feature squash, and a second release, without ever merging `main` back into `develop`. Check that the second release contains only new work, that the checks report, and that direct pushes and the wrong merge method are refused. Then, in the real repo, check that the same protections are in place before the first normal change. Never create test commits or release tags in the real repo just to prove the settings work. The throwaway test can be reused for future repos with the same settings.
 
@@ -75,7 +78,7 @@ Rebase merges are turned off. Linear-history enforcement stays off on `main`, be
 
 1. **Start a feature branch from the latest `develop`.** Name it with the commit type, a slash, and a short lowercase description with dashes, such as `feat/unwrap-markdown`, `fix/crlf-handling`, `docs/contributing-guide`, or `style/normalize-line-endings`. Don't reuse a feature branch after it has been merged; start a new one.
 2. **Commit on the feature branch.** Each commit follows this guide and, for work done in the repo itself, is approved before it's made.
-3. **Open a pull request from the feature branch into `develop`.** The maintainer reviews and approves it, and it's **squash-merged**: all of its commits become one commit on `develop`. GitHub then deletes the feature branch automatically if it's in this repo; a branch in a contributor's fork is theirs to clean up.
+3. **Open a pull request from the feature branch into `develop`.** The maintainer reviews and approves it, and chooses for each pull request how it's merged. A **squash merge** turns all of its commits into one commit on `develop`, which suits a branch of rough, work-in-progress commits. A **merge commit** keeps every commit, which suits a branch whose commits each already have a full, approved message. GitHub then deletes the feature branch automatically if it's in this repo; a branch in a contributor's fork is theirs to clean up.
 4. **Release by opening a pull request from `develop` into `main`.** The maintainer reviews and approves it, and it's merged with a **merge commit**, never squashed. The release is then tagged.
 
 ### Why `develop` → `main` is never squashed
@@ -106,6 +109,10 @@ The squash commit is the permanent record of the feature on `develop` and `main`
 - **End the subject with the pull request number**, as in `feat(unwrap-markdown): add a dry-run mode (#12)`. The number counts toward the 72-character limit.
 - **Keep everyone's credit.** Check the authors and co-author trailers in the pull request's actual range, for example with `git log --format=fuller <base-sha>..<head-sha>`, and keep one `Co-Authored-By` trailer for every material contributor, human or AI, without duplicates. Use the address each person has chosen to publish; if it's unclear, ask rather than guessing or copying a private one.
 - **It goes through the same approval** as any other commit message.
+
+### A merge commit into `develop`
+
+When a feature branch is merged with a merge commit instead, its own commits are kept on `develop`, so each of them must already meet this guide. The merge commit's message is shorter. Replace GitHub's default subject ("Merge pull request #12 from …") with one in the usual form, ending with the pull request number, such as `feat(unwrap-markdown): add the unwrap-markdown tool (#12)`. Its body gives a Summary of the whole pull request, a Files Changed list of the net result, and the commits it brings in, one line each; the footer carries the trailers. It goes through the same approval as any other commit message.
 
 ### The merge commit into `main`
 
@@ -165,6 +172,7 @@ Merges into protected branches happen on GitHub, so the approved message is hand
    Fetch the base and the pull request's head from this repo, and check them against the approved SHAs. Compute the combined tree with `git merge-tree --write-tree <approved-base-sha> <approved-head-sha>`, and use its tree ID only if it succeeds; if it reports conflicts, stop. Review it with `git diff <approved-base-sha> <tree-id>` and `git diff --name-status <approved-base-sha> <tree-id>`. The passing CI runs must have tested this tree, not just the head, and must actually have run, not just show a skipped or neutral result. If CI hasn't tested the current combination, run the four checks in a throwaway checkout of the combined tree and record that as local validation; the GitHub checks must still pass. During the approved setup phase, report unavailable checks as described above.
 3. **Merge**, using only the command for the approved method:
    - Squash into `develop`: `gh pr merge <number> --repo JJoeFowler/python-text-tools --squash --subject "<approved subject>" --body-file .local/approved-body.txt --match-head-commit <approved-head-sha>`
+   - Merge commit into `develop`: the same command with `--merge` in place of `--squash`.
    - Release into `main`: `gh pr merge <number> --repo JJoeFowler/python-text-tools --merge --subject "release: vX.Y.Z" --body-file .local/approved-body.txt --match-head-commit <approved-head-sha>`. Never delete `develop`.
 4. **Verify the result.** Get the resulting commit from the pull request itself, not from the tip of a branch, and fetch it:
 
@@ -175,7 +183,7 @@ Merges into protected branches happen on GitHub, so the approved message is hand
    git rev-parse "<resulting-commit-sha>^{tree}"
    ```
 
-   The state must be `MERGED`, and the commit must be on the intended branch. Its tree must match the combined tree that was checked. A squash commit must have exactly one parent, the approved base; a release merge must have exactly two, the approved base and then the approved head. A mismatch is an incident: report it at once, and stop all further merges, tags, and releases. To compare the stored message exactly, read it from the raw commit object, because `git log --format=%B` adds a newline of its own when it displays a message:
+   The state must be `MERGED`, and the commit must be on the intended branch. Its tree must match the combined tree that was checked. A squash commit must have exactly one parent, the approved base; a merge commit, into `develop` or `main`, must have exactly two, the approved base and then the approved head. A mismatch is an incident: report it at once, and stop all further merges, tags, and releases. To compare the stored message exactly, read it from the raw commit object, because `git log --format=%B` adds a newline of its own when it displays a message:
 
    ```python
    import subprocess

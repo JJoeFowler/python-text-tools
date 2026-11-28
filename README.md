@@ -1,38 +1,40 @@
 # python-text-tools
 
-Small, focused Python tools for working with text files. Each tool does one job, changes nothing it doesn't need to, and runs with Python's standard library alone. Once you have a compatible Python, there's nothing else to install.
+Small, focused Python tools for working with text files. Each tool does one job and changes nothing it doesn't need to. Tools use well-established libraries rather than reinventing what those libraries already do well; each tool's README lists what it needs and gives the exact command to run it. unwrap-markdown uses markdown-it-py and marko to understand Markdown, and edits the original text directly, without rendering or reformatting it.
 
 ## Tools
 
 | Tool | What it does |
 |------|--------------|
-| *None yet* | The first tool, `unwrap-markdown`, is in development. |
+| [unwrap-markdown](unwrap-markdown/README.md) | Joins safely identified hard-wrapped prose in Markdown paragraphs, list items, and block quotes, and leaves anything ambiguous unchanged. Dry run by default. |
+| [check-test-comments](check-test-comments/README.md) | Checks that each Python test marks its Arrange, Act, and Assert sections with explaining comments, as [STYLE.md](STYLE.md) requires. Checks the layout only, not the quality of the comments. |
 
 Each tool lives in its own folder, with a README explaining how to use it.
 
 ## Requirements
 
-Python 3.14 or newer. No other packages are needed to run the tools.
+Python 3.14 or newer, and [uv](https://docs.astral.sh/uv/), which installs the exact library versions recorded in `uv.lock`. The libraries each tool needs are listed in its README.
 
 ## Using a tool
 
-The repo currently holds only its foundations; no tool has been released yet. Once one is, download a tagged version from the [Releases](https://github.com/JJoeFowler/python-text-tools/releases) page or clone the repo, follow the tool's own README, and run its script directly. Check first that your Python is 3.14 or newer. For example, once `unwrap-markdown` exists, from the repo's root folder:
+The first tool, `unwrap-markdown`, is on the `develop` branch; no release has been published yet. For a stable version, use a tagged release from the [Releases](https://github.com/JJoeFowler/python-text-tools/releases) page once one exists. From the repo's root folder, create the locked environment once, then run the tool through it. The same commands work on Linux, macOS, and Windows:
 
 ```bash
-# Linux and macOS (use whichever command runs your Python 3.14 or newer)
-python3.14 --version
-python3.14 unwrap-markdown/src/unwrap_markdown.py --help
+uv sync --locked
+uv run --locked python unwrap-markdown/src/unwrap_markdown.py --help
 ```
 
-```powershell
-# Windows, using the Python launcher
-py -3.14 --version
-py -3.14 unwrap-markdown\src\unwrap_markdown.py --help
-```
+You can also run a tool with any Python 3.14 or newer that has the tool's listed libraries installed. If one is missing, the tool says what to install and stops without touching any file.
 
 Tools that change files do a dry run by default: they report what they would change and write nothing until you ask them to.
 
 `main` is the stable release branch, and version tags identify each published release. Before the first release, `main` holds only the project's foundations. `develop` collects finished work that hasn't been released yet.
+
+## Our coding standard, and why
+
+The code here is written mostly by AI assistants and reviewed by a person, so it's held to a higher documentation standard than most projects. Every docstring is a specification: detailed enough that someone could implement the function from it alone, including the non-obvious reasons it's written the way it is. Comments explain why, not what. Tests name the behavior, condition, and expected result, explain in their docstring why the case is necessary, and give separate Arrange, Act, and Assert comments that explain what each step does and why. A label with a few words after it isn't enough.
+
+The point is reviewability. When AI writes code, its reasoning is lost unless it's written down, and code that looks clean can hide subtle mistakes. With the intent stated next to the code, a reviewer, human or AI, can compare what the code was meant to do with what it actually does, which is far faster and more reliable than reverse-engineering it. See [STYLE.md](STYLE.md) for the full standard.
 
 ## Contributing
 

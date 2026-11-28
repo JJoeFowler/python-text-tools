@@ -108,7 +108,7 @@ A  unwrap-markdown/tests/test_unwrap_markdown_example.py
 
 - [ ] Every outgoing commit's file changes (including content added and later removed), author, committer, message, and trailers, and this description and its attachments, were checked for secrets, private data, personal email addresses, and private paths.
 - [ ] No new runtime network access, or it's documented and the maintainer has approved it.
-- [ ] No new runtime dependencies, or the maintainer has approved the exception beforehand.
+- [ ] No new runtime dependencies, or each one is named with its reason and license, meets the dependency rules in CONTRIBUTING.md, and its `uv.lock` change was approved.
 - [ ] File-changing behavior stays opt-in, and the affected dry run, write scope, unchanged-file handling, and failure paths were reviewed and tested. If no file-changing behavior is affected, leave this unticked and say so.
 
 ## ⚠️ Risks
@@ -126,7 +126,11 @@ A  unwrap-markdown/tests/test_unwrap_markdown_example.py
 - [ ] The repository, pull request number, actual base and head branches and SHAs, combined tree, and merge method match the approved change.
 - [ ] The description matches the actual diff and commits.
 - [ ] All required checks actually ran and passed for the approved combined result, with the tested revision, platforms, and any CI links recorded; during the approved setup phase only, unavailable checks are named and explained. Any remaining optional validation and risks are resolved or explicitly accepted.
-- [ ] Code follows the repo's style rules (full descriptive names, docstrings, type hints, beginner comments).
+- [ ] Code and tests follow STYLE.md: each docstring would let a newcomer implement the function, including its traps; comments explain why; names are full words; tests follow Arrange-Act-Assert.
+- [ ] Every docstring and comment matches what the code actually does.
+- [ ] The implementation, its docstrings, and the tests' independent expectations agree with the tool's README; uncertain behavior isn't merely documented as safe.
+- [ ] For every changed test, the docstring, every Arrange, Act, and Assert explanation, and every parameter row's rationale were checked against the actual test data and assertions, and the test observes the behavior it claims to establish. A passing structural check wasn't taken as evidence that the explanations are meaningful.
+- [ ] No documentation just restates a name; every test says why it exists, and every Arrange, Act, and Assert section explains its purpose rather than only labeling it.
 - [ ] Tests cover the new or changed behavior.
 - [ ] READMEs and other documentation are updated.
 - [ ] The merge method and the final commit message have been approved.
