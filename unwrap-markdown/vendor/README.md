@@ -13,7 +13,7 @@ Their license files are in [licenses](licenses/), exactly as published. marko, u
 
 - **Never edit these files.** They are the published libraries, byte for byte. A fix belongs upstream, or in the tool's own code as a workaround, as [STYLE.md](../../STYLE.md) describes for library bugs.
 - **The versions must match `uv.lock`.** The tests check that each bundled version is the one `uv.lock` pins, and, in the locked environment, that every bundled file is identical to the package uv installed from PyPI and checked against the lock's hash. These folders are stored by Git without line-ending conversion (see `.gitattributes`), so the comparison holds on Windows too.
-- **Ruff, mypy, Bandit, and pytest skip these folders.** They're other projects' code, already tested by those projects; mypy reads the libraries' types from the installed copies instead.
+- **Ruff, mypy, Bandit, CodeQL, and pytest skip these folders.** They're other projects' code, already tested by those projects; mypy reads the libraries' types from the installed copies instead. CodeQL's exclusion is in `.github/codeql/codeql-config.yml`.
 
 ## Where the copies came from
 

@@ -224,9 +224,20 @@ def test_script_when_run_with_no_installed_packages_unwraps_the_file(
     markdown_file.write_bytes(b"first\nsecond\n")
 
     # Act: run the script with --write, in a Python that can see no installed
-    # packages, as an assistant's bare sandbox would.
+    # packages, as an assistant's bare sandbox would. LF endings are asked for
+    # explicitly: the default, native, writes CRLF on Windows, which made the
+    # expected bytes differ by operating system and failed this test there.
     completed = subprocess.run(  # noqa: S603 (fixed arguments, no shell)
-        [sys.executable, "-I", "-S", str(SCRIPT_PATH), str(markdown_file), "--write"],
+        [
+            sys.executable,
+            "-I",
+            "-S",
+            str(SCRIPT_PATH),
+            str(markdown_file),
+            "--write",
+            "--line-ending",
+            "lf",
+        ],
         capture_output=True,
         text=True,
         check=False,
