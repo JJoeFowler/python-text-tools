@@ -123,7 +123,7 @@ The full detail already lives in the squash commits on `develop`, and the merge 
 - lists `Closes #number` for each issue the release completes;
 - names any breaking changes, and what users need to do about them;
 - records the release's own validation: which required checks passed, on which revision, and anything left open, without repeating the individual features' test records;
-- ends with the footer block, including a `BREAKING CHANGE:` line if the release includes any breaking changes.
+- ends with the footer block, including a `BREAKING-CHANGE:` line if the release includes any breaking changes.
 
 The release pull request's description carries the same information, in unwrapped Markdown, and serves as the draft of the merge commit; the approved merge message is then written in the commit format, wrapped and with its footer. The template's feature sections, such as How It Works and Acceptance Criteria, are deleted for a release rather than filled with filler.
 
@@ -273,7 +273,7 @@ The description is a specific, lowercase, imperative phrase: "add", "fix", "remo
 
 When a commit touches a single tool, name it in parentheses: `feat(unwrap-markdown): add a forced line-ending option`.
 
-**Breaking changes.** An ordinary or squash commit that breaks documented behavior, such as renaming a command-line option or changing a default, puts `!` immediately before the colon, as in `feat(unwrap-markdown)!: rename --write to --apply`, and also has a `BREAKING CHANGE:` line saying what breaks and what users need to do. That line goes at the start of the footer block at the end of the message (see Message Body). Conventional Commits allows either marker on its own; this repo requires both. A release merge keeps its plain `release: vX.Y.Z` subject, without `!`, and describes any breaking changes it includes in its body and in a `BREAKING CHANGE:` footer line.
+**Breaking changes.** An ordinary or squash commit that breaks documented behavior, such as renaming a command-line option or changing a default, puts `!` immediately before the colon, as in `feat(unwrap-markdown)!: rename --write to --apply`, and also has a `BREAKING-CHANGE:` line saying what breaks and what users need to do. That line goes at the start of the footer block at the end of the message (see Message Body). Conventional Commits allows either marker on its own; this repo requires both. Write it with a hyphen, `BREAKING-CHANGE:`, which Conventional Commits defines as the same as `BREAKING CHANGE:`. The hyphen matters: Git doesn't accept a space in a trailer's name, so a `BREAKING CHANGE:` line in the footer block stops Git from reading the block as trailers at all, and the `Co-Authored-By` lines after it are no longer recognized. If the explanation runs past one line, indent each continuation line by one space, which is how Git keeps a trailer going. A release merge keeps its plain `release: vX.Y.Z` subject, without `!`, and describes any breaking changes it includes in its body and in a `BREAKING-CHANGE:` footer line.
 
 If a commit really fits two types, choose the one that matters most to a later reader. If it's really two unrelated changes, split it into two commits.
 
@@ -293,7 +293,7 @@ These sections apply to ordinary commits and squash commits; release merge commi
 
 For a very small commit, such as a typo fix, sections that would only say "nothing" can be left out. Summary, Files Changed, and Why are always present, but in a small commit each can be a single sentence.
 
-**The footer block** comes last, after a blank line: any `BREAKING CHANGE:` line first, then the trailers (see AI Trailer), all together with no blank lines between them.
+**The footer block** comes last, after a blank line: any `BREAKING-CHANGE:` line first, then the trailers (see AI Trailer), all together with no blank lines between them. To confirm Git reads the block, commit and run `git log -1 --format=%(trailers)`: it should list every line of the block.
 
 ## Length
 
@@ -603,7 +603,7 @@ Co-Authored-By: ChatGPT <noreply@openai.com>
 
 1. Does it explain why and how, not just what?
 2. Does the subject use one of the allowed forms (with `!` for a breaking change, and `(#number)` for a squash), or the `release: vX.Y.Z` exception? Is it lowercase and imperative after the type, 72 characters or fewer, and followed by a blank line?
-3. If an ordinary or squash commit breaks documented behavior, does it have both the `!` and a `BREAKING CHANGE:` line in the footer block? For a release, does it keep the `release: vX.Y.Z` subject and describe any breaking changes in its body and footer?
+3. If an ordinary or squash commit breaks documented behavior, does it have both the `!` and a `BREAKING-CHANGE:` line, spelled with a hyphen, in the footer block? For a release, does it keep the `release: vX.Y.Z` subject and describe any breaking changes in its body and footer?
 4. Does Files Changed list every file?
 5. Could someone understand the change from the message alone?
 6. Did every check listed under Testing actually happen?

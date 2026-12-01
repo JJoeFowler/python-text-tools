@@ -607,48 +607,159 @@ def test_main_when_no_paths_are_given_exits_with_two(
     assert "usage:" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("missing_library", ["markdown_it", "marko"])
-def test_main_when_parser_library_is_missing_exits_one_and_touches_nothing(
+# Each case is a library the run needs that can't be imported, with the option
+# that makes the run need it and the words the message must contain to tell
+# the user how to fix it.
+@pytest.mark.parametrize(
+    ("missing_library", "extra_options", "expected_phrases"),
+    [
+        # markdown-it-py is bundled in unwrap-markdown/vendor/, so it can only
+        # be missing if that folder is: the fix is restoring it, not
+        # installing anything.
+        pytest.param(
+            "markdown_it",
+            [],
+            ["markdown-it-py", "unwrap-markdown/vendor"],
+            id="bundled-markdown-it-py",
+        ),
+        # marko is needed only for --cross-check, and isn't bundled: the fix
+        # is the locked environment, or leaving the option off.
+        pytest.param(
+            "marko",
+            ["--cross-check"],
+            ["marko", "--cross-check", "uv sync --locked"],
+            id="marko-for-cross-check",
+        ),
+    ],
+)
+def test_main_when_needed_library_is_missing_exits_one_and_touches_nothing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     missing_library: str,
+    extra_options: list[str],
+    expected_phrases: list[str],
 ) -> None:
-    """Without a parser library, the tool says what to install and stops.
+    """Without a library the run needs, the tool says how to fix it and stops.
 
-    The tool needs markdown-it-py and marko, and never installs anything
-    itself. Someone running the script with a plain Python, outside the
-    locked environment, should get one clear sentence telling them what's
-    missing and how to get it, exit code 1, and no file touched, not a
-    traceback partway through a folder. This was written before the check
-    existed, and failed.
+    The tool never installs anything itself. Someone running the script, or
+    an AI assistant running it in a sandbox, should get one clear sentence
+    saying what's missing and what to do, exit code 1, and no file touched,
+    not a traceback partway through a folder. The original check was written
+    test first and failed before it existed. This version was changed, and
+    failed again, when markdown-it-py became bundled (so the advice for it
+    is to restore the vendor folder) and marko became needed only for
+    --cross-check (so the option is what makes it required).
 
     Args:
         tmp_path: A fresh folder from pytest for the test file.
         monkeypatch: pytest's fixture for hiding the library from import.
         capsys: pytest's fixture for reading what the tool printed.
         missing_library: The import name of the library to hide.
+        extra_options: The options that make this run need the library.
+        expected_phrases: Words the error message must contain.
     """
     # Arrange: a file with a wrapped paragraph, so it would be changed if the
     # tool ran, and the library hidden: a None entry in sys.modules makes
-    # importing it raise ImportError, just as if it weren't installed.
+    # importing it raise ImportError, just as if it weren't there at all.
     markdown_file = tmp_path / "notes.md"
     markdown_file.write_bytes(b"first\nsecond\n")
     monkeypatch.setitem(sys.modules, missing_library, None)
 
     # Act: run the command line with --write, the most dangerous mode, so a
-    # check that came too late would show up as a changed file.
-    exit_code = main([str(markdown_file), "--write"])
+    # check that came too late would show up as a changed file, plus whatever
+    # options make this library necessary.
+    exit_code = main([str(markdown_file), "--write", *extra_options])
 
-    # Assert: exit code 1, a message naming the missing library and the uv
-    # command that installs it, and the file's bytes untouched.
+    # Assert: exit code 1, a message naming the library and the way to fix
+    # it, and the file's bytes untouched.
     assert exit_code == 1
     error_output = capsys.readouterr().err
-    assert (
-        "markdown-it-py" if missing_library == "markdown_it" else "marko"
-    ) in error_output
-    assert "uv sync --locked" in error_output
+    for expected_phrase in expected_phrases:
+        assert expected_phrase in error_output
     assert markdown_file.read_bytes() == b"first\nsecond\n"
+
+
+def test_main_when_markdown_it_py_is_not_the_bundled_copy_exits_one_and_touches_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The tool refuses to run on any markdown-it-py but its bundled copy.
+
+    Found in the review of the change that bundled markdown-it-py (finding
+    1): if the vendor folder is missing, as when only unwrap_markdown.py is
+    copied somewhere, Python silently imports whatever markdown-it-py is
+    installed instead, possibly 4.2.0, which ends an HTML block early in a
+    list item. The default run relies on the bundled 4.3.0's fix, so a run on
+    another copy could change a document, while the README promises the
+    bundled copy is always used. This test breaks on the old behavior, exit
+    code 0 with the file joined, and was run and seen to fail before the
+    fix.
+
+    Args:
+        tmp_path: A fresh folder from pytest for the test file.
+        monkeypatch: pytest's fixture for pointing the tool at another folder.
+        capsys: pytest's fixture for reading what the tool printed.
+    """
+    # Arrange: a wrapped paragraph that a run would change, and the tool told
+    # that its bundled copy lives in an empty folder elsewhere, so the
+    # markdown-it-py this test process has imported, the real bundled copy,
+    # stands in for a copy found somewhere else. Moving the folder setting,
+    # rather than the library, leaves the import machinery exactly as a real
+    # run sees it.
+    markdown_file = tmp_path / "notes.md"
+    markdown_file.write_bytes(b"first\nsecond\n")
+    elsewhere = tmp_path / "not-the-vendor-folder"
+    elsewhere.mkdir()
+    monkeypatch.setattr(unwrap_markdown, "BUNDLED_LIBRARIES_FOLDER", elsewhere)
+
+    # Act: run with --write, the most dangerous mode, so a refusal that came
+    # too late would show up as a changed file.
+    exit_code = main([str(markdown_file), "--write"])
+
+    # Assert: exit code 1, a message saying the copy found isn't the bundled
+    # one, and the file's bytes untouched; the old behavior was exit code 0
+    # with the paragraph joined.
+    assert exit_code == 1
+    error_output = capsys.readouterr().err
+    assert "isn't its bundled copy" in error_output
+    assert markdown_file.read_bytes() == b"first\nsecond\n"
+
+
+def test_main_when_marko_is_missing_without_cross_check_still_unwraps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An ordinary run doesn't need marko, so its absence changes nothing.
+
+    marko used to re-read every result, so the tool refused to run without
+    it. Most places the tool runs, including AI assistants' sandboxes, don't
+    have it, and the refusal led one assistant to write its own replacement
+    for the tool instead. The default run now relies on the bundled, pinned
+    markdown-it-py alone, and marko is needed only for --cross-check. This
+    test is the positive control for the refusal test above: hiding marko
+    must stop only the runs that asked for it. It failed before the change,
+    when the run exited with code 1.
+
+    Args:
+        tmp_path: A fresh folder from pytest for the test file.
+        monkeypatch: pytest's fixture for hiding marko from import.
+    """
+    # Arrange: a wrapped paragraph, and marko hidden from import exactly as in
+    # the test above, so the only difference between the two is the option.
+    markdown_file = tmp_path / "notes.md"
+    markdown_file.write_bytes(b"first\nsecond\n")
+    monkeypatch.setitem(sys.modules, "marko", None)
+
+    # Act: run with --write and without --cross-check, as everyday use does,
+    # with LF endings requested so the expected bytes are the same on every
+    # operating system.
+    exit_code = main([str(markdown_file), "--write", "--line-ending", "lf"])
+
+    # Assert: a clean exit, and the paragraph joined on disk, which shows the
+    # run went all the way through without marko.
+    assert exit_code == 0
+    assert markdown_file.read_bytes() == b"first second\n"
 
 
 def test_main_when_parser_library_is_missing_still_shows_help(

@@ -1,9 +1,9 @@
 # Settings for the repository's development environment.
 #
 # This is not an installable package: the tools are plain scripts. This file
-# lists the libraries the tools use at run time and the development tools (Ruff,
-# mypy, and pytest), with their settings, so that `uv sync` can create the same
-# environment on every machine. `uv.lock` records the exact versions.
+# lists the libraries the tools and their tests use and the development tools
+# (Ruff, mypy, and pytest), with their settings, so that `uv sync` can create the
+# same environment on every machine. `uv.lock` records the exact versions.
 
 [project]
 name = "python-text-tools"
@@ -14,13 +14,19 @@ description = "Small Python tools for working with text."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.14"
-# Libraries the tools use at run time. Each must meet the dependency rules in
+# Libraries the tools and their tests use. Each must meet the dependency rules in
 # CONTRIBUTING.md, including its license and the licenses of what it pulls in.
 dependencies = [
-    # unwrap-markdown: reads Markdown's structure (MIT; needs only mdurl, MIT).
+    # unwrap-markdown reads Markdown's structure with markdown-it-py (MIT; needs
+    # only mdurl, MIT), but runs on its own bundled copy, in
+    # unwrap-markdown/vendor/, at the version uv.lock pins. This installed copy
+    # is what mypy reads the library's types from, and what the tests compare
+    # the bundled files with, byte for byte, so upgrading it here means
+    # replacing the bundled copy too.
     "markdown-it-py>=4.2,<5",
-    # unwrap-markdown: a second, independent CommonMark parser that checks
-    # every result reads the same as the original (MIT; no other packages).
+    # unwrap-markdown --cross-check: a second, independent CommonMark parser that
+    # checks every result reads the same as the original (MIT; no other
+    # packages). Only that option and the tests need it.
     "marko>=2.1,<3",
 ]
 
@@ -38,9 +44,10 @@ dev = [
 [tool.ruff]
 target-version = "py314"
 line-length = 88
-# Test fixtures are input data, not source code, and .local/ is scratch space:
-# never format or lint either.
-extend-exclude = [".local", "**/tests/fixtures"]
+# Test fixtures are input data, not source code, .local/ is scratch space, and a
+# tool's vendor/ folder holds other projects' code, kept exactly as published:
+# never format or lint any of them.
+extend-exclude = [".local", "**/tests/fixtures", "**/vendor"]
 force-exclude = true
 
 [tool.ruff.lint]
@@ -86,18 +93,25 @@ mypy_path = [
     "check-test-comments/src",
     "check-test-comments/tests",
 ]
-# Never type-check scratch space, environments, build output, or test fixtures.
+# Never type-check scratch space, environments, build output, test fixtures, or
+# bundled libraries, whose types mypy reads from the installed copies instead.
 exclude = [
     '(^|/)(\.venv|\.local|build|dist)(/|$)',
     '(^|/)tests/fixtures(/|$)',
+    '(^|/)vendor(/|$)',
 ]
 
 [tool.pytest.ini_options]
 # importlib mode avoids clashes between tools' test folders, and pythonpath lets
 # tests import each tool's script directly. Add each new tool's src/ folder here.
+# unwrap-markdown/vendor comes first, so the tests import the same bundled
+# markdown-it-py the tool runs on, not the installed copy, even when a test
+# module imports the library before the tool.
 addopts = ["--import-mode=importlib", "--strict-markers"]
-pythonpath = ["unwrap-markdown/src", "check-test-comments/src"]
+pythonpath = ["unwrap-markdown/vendor", "unwrap-markdown/src", "check-test-comments/src"]
 testpaths = ["."]
-# Hidden folders (.venv, .local, .git), build output, and every fixtures folder
-# are never searched for tests.
-norecursedirs = [".*", "build", "dist", "*.egg", "node_modules", "fixtures", "venv"]
+# Hidden folders (.venv, .local, .git), build output, every fixtures folder, and
+# bundled libraries are never searched for tests.
+norecursedirs = [
+    ".*", "build", "dist", "*.egg", "node_modules", "fixtures", "venv", "vendor",
+]
