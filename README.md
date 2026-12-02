@@ -17,7 +17,7 @@ Python 3.14 or newer. To develop or test the tools, also [uv](https://docs.astra
 
 ## Using a tool
 
-The first tool, `unwrap-markdown`, is on the `develop` branch; no release has been published yet. For a stable version, use a tagged release from the [Releases](https://github.com/JJoeFowler/python-text-tools/releases) page once one exists. unwrap-markdown bundles the library it needs, so any Python 3.14 or newer runs it straight from a checkout, with nothing to install:
+For a stable version, use a tagged release from the [Releases](https://github.com/JJoeFowler/python-text-tools/releases) page, starting with `v0.1.0`, or the `main` branch, which always holds the latest release. unwrap-markdown bundles the library it needs, so any Python 3.14 or newer runs it straight from a checkout, with nothing to install:
 
 ```bash
 python unwrap-markdown/src/unwrap_markdown.py --help
@@ -34,7 +34,7 @@ If a tool needs a library that isn't available, it says what to do and stops wit
 
 Tools that change files do a dry run by default: they report what they would change and write nothing until you ask them to.
 
-`main` is the stable release branch, and version tags identify each published release. Before the first release, `main` holds only the project's foundations. `develop` collects finished work that hasn't been released yet.
+`main` is the stable release branch, and version tags identify each published release. `develop` collects finished work that hasn't been released yet.
 
 ## Our coding standard, and why
 
