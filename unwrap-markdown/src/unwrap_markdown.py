@@ -138,12 +138,28 @@ def put_bundled_libraries_first() -> None:
     require_libraries). The tests avoid it by putting the same folder first
     on their own import path, in pyproject.toml.
 
-    The folder is added only if it isn't already on sys.path, so loading the
-    module twice, or in a test run that added it already, doesn't add it again.
+    The folder always ends up first, exactly once. Any entry already naming
+    it, however it's written, is removed before it's put at the front, so
+    loading the module twice, or in a test run that added it already, leaves
+    one entry, not two.
+
+    Trap: "add it only if it isn't already on sys.path" looks equivalent, but
+    a folder already present further down, put there by PYTHONPATH or a host
+    program, would stay behind entries such as site-packages, and an
+    installed markdown-it-py would win after all (Copilot's review of pull
+    request #3). Entries are compared as resolved folders, not as strings,
+    because PYTHONPATH can name the same folder another way, such as through
+    "..", and Python imports from it all the same.
     """
-    bundled_folder = str(BUNDLED_LIBRARIES_FOLDER)
-    if bundled_folder not in sys.path:
-        sys.path.insert(0, bundled_folder)
+    bundled_folder = BUNDLED_LIBRARIES_FOLDER.resolve()
+    # Slice assignment (sys.path[:] = ...) replaces the contents of the list
+    # Python actually imports from, rather than binding the name sys.path to a
+    # new list, so the module search sees the change immediately, and so does
+    # anything else holding a reference to the same list.
+    sys.path[:] = [
+        str(bundled_folder),
+        *(entry for entry in sys.path if Path(entry).resolve() != bundled_folder),
+    ]
 
 
 # Called here, while the module loads, rather than in main, because tests and
@@ -300,6 +316,14 @@ def require_libraries(cross_check: bool) -> None:
     module with no __file__ can't be confirmed as the bundled copy, so it is
     refused too.
 
+    Trap: checking markdown-it-py alone isn't enough either. markdown-it-py
+    imports mdurl by its ordinary name, so a program that imported another
+    mdurl before loading this module leaves that copy in sys.modules, where
+    putting the vendor folder first can't replace it, and the bundled parser
+    would run on an unpinned mdurl (Copilot's review of pull request #3). So
+    the same check is made for mdurl, after markdown-it-py, whose import
+    brings mdurl in.
+
     marko is needed only with
     --cross-check, and isn't bundled: the advice is the locked environment,
     or running without the option. A run without --cross-check never imports
@@ -316,33 +340,41 @@ def require_libraries(cross_check: bool) -> None:
             marko too, which makes marko required.
 
     Raises:
-        MissingDependencyError: If markdown-it-py can't be imported, or the
-            copy imported isn't the bundled one, or if cross_check is True
-            and marko can't be imported.
+        MissingDependencyError: If markdown-it-py or mdurl can't be imported,
+            or the copy imported isn't the bundled one, or if cross_check is
+            True and marko can't be imported.
     """
-    try:
-        markdown_it_module = __import__("markdown_it")
-    except ImportError as error:
-        raise MissingDependencyError(
-            "unwrap-markdown can't import its bundled copy of the markdown-it-py "
-            "library, which should be in the unwrap-markdown/vendor folder next "
-            "to the tool's src folder. Restore that folder from the repository, "
-            "for example with 'git checkout -- unwrap-markdown/vendor'; don't "
-            "install markdown-it-py instead, since the tool is pinned to the "
-            "bundled version."
-        ) from error
-    module_file = getattr(markdown_it_module, "__file__", None)
     bundled_folder = BUNDLED_LIBRARIES_FOLDER.resolve()
-    if module_file is None or not Path(module_file).resolve().is_relative_to(
-        bundled_folder
+    # Each bundled library as its import name and its package name, the one
+    # people know it by. markdown-it-py comes first: importing it imports
+    # mdurl, so the mdurl check then sees the copy the parser is really using.
+    for import_name, package_name in (
+        ("markdown_it", "markdown-it-py"),
+        ("mdurl", "mdurl"),
     ):
-        raise MissingDependencyError(
-            f"unwrap-markdown found markdown-it-py at {module_file}, which isn't "
-            f"its bundled copy in {bundled_folder}. The tool is pinned to that "
-            "copy: run unwrap_markdown.py from its place in the repository, "
-            "with the vendor folder beside its src folder, rather than a copy "
-            "of the script on its own."
-        )
+        try:
+            library_module = __import__(import_name)
+        except ImportError as error:
+            raise MissingDependencyError(
+                "unwrap-markdown can't import its bundled copy of the "
+                f"{package_name} library, which should be in the "
+                "unwrap-markdown/vendor folder next to the tool's src folder. "
+                "Restore that folder from the repository, for example with "
+                "'git checkout -- unwrap-markdown/vendor'; don't install "
+                f"{package_name} instead, since the tool is pinned to the "
+                "bundled version."
+            ) from error
+        module_file = getattr(library_module, "__file__", None)
+        if module_file is None or not Path(module_file).resolve().is_relative_to(
+            bundled_folder
+        ):
+            raise MissingDependencyError(
+                f"unwrap-markdown found {package_name} at {module_file}, which "
+                f"isn't its bundled copy in {bundled_folder}. The tool is pinned "
+                "to that copy: run unwrap_markdown.py from its place in the "
+                "repository, with the vendor folder beside its src folder, "
+                "rather than a copy of the script on its own."
+            )
     if not cross_check:
         return
     try:

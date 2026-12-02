@@ -18,7 +18,13 @@ others pass anywhere.
 
 import importlib.metadata
 import re
-import subprocess
+
+# Bandit flags any import of subprocess (B404) as a reminder that it can run
+# commands. These tests need it for one thing: running the tool's own script
+# in a separate Python, with fixed arguments and no shell, which is the only
+# way to see what a fresh run imports. "nosec B404" tells Bandit this import
+# was reviewed; it silences that one check on this line and nothing else.
+import subprocess  # nosec B404
 import sys
 import tomllib
 from pathlib import Path
@@ -199,6 +205,80 @@ def test_bundled_library_when_compared_with_locked_install_is_byte_identical(
     assert bundled == installed_files
 
 
+# Where the vendor folder sits on sys.path before put_bundled_libraries_first
+# runs. The function must leave exactly one entry for the folder, at the very
+# front, whatever it starts with:
+# - "absent" is the ordinary case, a plain run of the script, and the positive
+#   control: the folder is added at the front.
+# - "already later, same spelling" is Copilot's case: the folder is already on
+#   the path, behind an entry that could supply an installed markdown-it-py,
+#   as when PYTHONPATH or a host program put it there.
+# - "already later, other spelling" is the same case with the folder written
+#   another way, through ".." from src/, as a relative or hand-typed
+#   PYTHONPATH entry might be; Python imports from it all the same, so it has
+#   to be recognized as the same folder.
+VENDOR_FOLDER_STARTING_PLACES = [
+    pytest.param(None, id="absent"),
+    pytest.param(str(BUNDLED_FOLDER), id="already later, same spelling"),
+    pytest.param(
+        str(BUNDLED_FOLDER.parent / "src" / ".." / "vendor"),
+        id="already later, other spelling",
+    ),
+]
+
+
+@pytest.mark.parametrize("existing_vendor_entry", VENDOR_FOLDER_STARTING_PLACES)
+def test_put_bundled_libraries_first_when_folder_is_absent_or_later_puts_it_first_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, existing_vendor_entry: str | None
+) -> None:
+    """The vendor folder ends up first on sys.path, exactly once, in every case.
+
+    Found in Copilot's review of pull request #3 (first comment): the
+    function added the folder only if it wasn't on sys.path already, so a
+    folder already present further down stayed where it was, and an earlier
+    entry, such as site-packages, could still supply markdown-it-py. That
+    breaks the promise that the bundled copy always wins. The later cases
+    break on the old behavior, which left the folder in its later place, and
+    were run and seen to fail before the fix; the absent case already passed,
+    as the positive control showing an ordinary run still gets the folder
+    first.
+
+    Args:
+        monkeypatch: pytest's fixture for giving sys.path a known value and
+            restoring the real one after the test.
+        tmp_path: A fresh folder from pytest, standing in for a
+            site-packages folder ahead of the vendor folder.
+        existing_vendor_entry: How the vendor folder is already written on
+            sys.path, behind the stand-in, or None if it isn't there.
+    """
+    # Arrange: a sys.path whose first entry is a stand-in for site-packages,
+    # the place an installed markdown-it-py would come from, followed, in the
+    # later cases, by the vendor folder written as the case says. A fresh list
+    # is used so the real sys.path, which this test process depends on, is
+    # never changed.
+    installed_packages_folder = str(tmp_path / "site-packages")
+    starting_path = [installed_packages_folder]
+    if existing_vendor_entry is not None:
+        starting_path.append(existing_vendor_entry)
+    monkeypatch.setattr(sys, "path", starting_path)
+
+    # Act: run the function the module runs as it loads, directly, since the
+    # module was loaded long before this test set sys.path.
+    unwrap_markdown.put_bundled_libraries_first()
+
+    # Assert: the vendor folder, in its resolved form, is first, and no other
+    # entry still names it, so nothing can sit ahead of it and no stale
+    # duplicate is left behind; the stand-in is kept, now second, because the
+    # function only moves the vendor folder and removes nothing else.
+    vendor_folder = BUNDLED_FOLDER.resolve()
+    assert sys.path[0] == str(vendor_folder)
+    entries_naming_vendor = [
+        entry for entry in sys.path if Path(entry).resolve() == vendor_folder
+    ]
+    assert len(entries_naming_vendor) == 1
+    assert sys.path[1] == installed_packages_folder
+
+
 def test_script_when_run_with_no_installed_packages_unwraps_the_file(
     tmp_path: Path,
 ) -> None:
@@ -227,7 +307,12 @@ def test_script_when_run_with_no_installed_packages_unwraps_the_file(
     # packages, as an assistant's bare sandbox would. LF endings are asked for
     # explicitly: the default, native, writes CRLF on Windows, which made the
     # expected bytes differ by operating system and failed this test there.
-    completed = subprocess.run(  # noqa: S603 (fixed arguments, no shell)
+    # Ruff's S603 and Bandit's B603 are the same warning, that a subprocess
+    # could run untrusted input, from two tools that each need their own
+    # marker. Neither applies: every argument is this interpreter, fixed
+    # flags, the tool's own script, and a file this test created, and no
+    # shell is involved.
+    completed = subprocess.run(  # noqa: S603  # nosec B603
         [
             sys.executable,
             "-I",
@@ -287,7 +372,10 @@ def test_script_when_another_markdown_it_py_is_installed_uses_the_bundled_one() 
 
     # Act: run it with -I, which ignores PYTHONPATH and the user's packages but
     # keeps the installed packages, where another markdown-it-py may be found.
-    completed = subprocess.run(  # noqa: S603 (fixed arguments, no shell)
+    # The markers are the same as in the test above, for the same reason: the
+    # arguments are this interpreter, a fixed flag, and a program written in
+    # this test, with no shell.
+    completed = subprocess.run(  # noqa: S603  # nosec B603
         [sys.executable, "-I", "-c", loader_program],
         capture_output=True,
         text=True,

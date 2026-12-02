@@ -14,6 +14,7 @@ the differences these tests exist to catch.
 
 import os
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -723,6 +724,57 @@ def test_main_when_markdown_it_py_is_not_the_bundled_copy_exits_one_and_touches_
     # with the paragraph joined.
     assert exit_code == 1
     error_output = capsys.readouterr().err
+    assert "isn't its bundled copy" in error_output
+    assert markdown_file.read_bytes() == b"first\nsecond\n"
+
+
+def test_main_when_mdurl_is_not_the_bundled_copy_exits_one_and_touches_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The tool refuses to run when mdurl isn't its bundled copy either.
+
+    Found in Copilot's review of pull request #3 (second comment): the check
+    above looked only at markdown-it-py's file, but markdown-it-py imports
+    mdurl by its ordinary name. If a program has already imported another
+    mdurl before loading the tool, Python reuses that module, and putting the
+    vendor folder first can't replace it, so the bundled parser would run on
+    an unpinned mdurl while the README promises the pinned pair. The tool
+    must check mdurl's file as well, and stop before touching any file. This
+    test breaks on the old behavior, exit code 0 with the paragraph joined,
+    and was run and seen to fail before the fix.
+
+    Args:
+        tmp_path: A fresh folder from pytest for the test file and the
+            stand-in library's file.
+        monkeypatch: pytest's fixture for putting the stand-in mdurl in
+            sys.modules, and taking it out again after the test.
+        capsys: pytest's fixture for reading what the tool printed.
+    """
+    # Arrange: a wrapped paragraph that a run would change, and a stand-in
+    # mdurl, whose file lies outside the vendor folder, already registered in
+    # sys.modules, exactly as an earlier import by a host program would leave
+    # it. markdown-it-py is left as the genuine bundled copy, so the mdurl
+    # check is the only one that can refuse this run; the parser keeps working
+    # through the functions it already imported, which is why the old code
+    # went ahead and joined the paragraph.
+    markdown_file = tmp_path / "notes.md"
+    markdown_file.write_bytes(b"first\nsecond\n")
+    other_mdurl = types.ModuleType("mdurl")
+    other_mdurl.__file__ = str(tmp_path / "site-packages" / "mdurl" / "__init__.py")
+    monkeypatch.setitem(sys.modules, "mdurl", other_mdurl)
+
+    # Act: run with --write, the most dangerous mode, so a refusal that came
+    # too late would show up as a changed file.
+    exit_code = main([str(markdown_file), "--write"])
+
+    # Assert: exit code 1, a message naming mdurl and saying the copy found
+    # isn't the bundled one, and the file's bytes untouched; the old behavior
+    # was exit code 0 with the paragraph joined.
+    assert exit_code == 1
+    error_output = capsys.readouterr().err
+    assert "mdurl" in error_output
     assert "isn't its bundled copy" in error_output
     assert markdown_file.read_bytes() == b"first\nsecond\n"
 

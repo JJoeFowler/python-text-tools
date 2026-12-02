@@ -12,7 +12,7 @@ Python 3.14 or newer, and nothing else: no library has to be installed. The tool
 
 The optional `--cross-check` also reads every result with [marko](https://github.com/frostming/marko), a second, independent parser (MIT). marko isn't bundled: it comes with the repository's locked environment (from the repository root, run `uv sync --locked` once). Without `--cross-check`, marko is never used.
 
-If the bundled copy is missing, or the script is run away from its `vendor` folder (for example, a copy of the script on its own) so that some other markdown-it-py would be used, or `--cross-check` is given without marko installed, the tool says what to do, exits with code `1`, and touches no file. `--help` works regardless.
+If the bundled copy is missing, or the script is run away from its `vendor` folder (for example, a copy of the script on its own) so that some other markdown-it-py or mdurl would be used, or `--cross-check` is given without marko installed, the tool says what to do, exits with code `1`, and touches no file. `--help` works regardless.
 
 ## Usage
 
@@ -125,7 +125,7 @@ A final newline is kept if the file had one, and not added if it didn't.
 | Code | Meaning |
 |------|---------|
 | `0` | Every file was processed successfully, whether or not anything needed changing. |
-| `1` | A library the run needs couldn't be used (the bundled markdown-it-py was missing or another copy was found instead, or marko wasn't installed for `--cross-check`), so nothing was processed; or at least one path couldn't be processed: it was missing, unreadable, not UTF-8, a link, not a regular Markdown file, had a lone carriage return, changed during the run, or couldn't be written. The others were still processed. |
+| `1` | A library the run needs couldn't be used (the bundled markdown-it-py or mdurl was missing or another copy was found instead, or marko wasn't installed for `--cross-check`), so nothing was processed; or at least one path couldn't be processed: it was missing, unreadable, not UTF-8, a link, not a regular Markdown file, had a lone carriage return, changed during the run, or couldn't be written. The others were still processed. |
 | `2` | The command line was wrong, for example an unknown option or no paths. |
 
 ## Running the tests
