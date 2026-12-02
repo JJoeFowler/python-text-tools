@@ -14,10 +14,10 @@ All tests use unwrap_text with explicit LF endings, so the expected strings are
 the same on every operating system.
 """
 
+import sys
 import time
 from pathlib import Path
 
-import markdown_it
 import pytest
 import unwrap_markdown
 from unwrap_markdown import (
@@ -1722,41 +1722,34 @@ def test_unwrap_text_when_renderers_read_moved_line_differently_keeps_it(
     assert result.line_breaks_removed == 0
 
 
-# The version of markdown-it-py actually imported, as numbers, such as (4, 3),
-# for the marker below. The module's own version is used rather than the
-# installed package's metadata, which can name a different copy.
-MARKDOWN_IT_PY_VERSION = tuple(
-    int(part) for part in markdown_it.__version__.split(".")[:2]
-)
-
-
-@pytest.mark.xfail(
-    MARKDOWN_IT_PY_VERSION < (4, 3),
-    strict=True,
-    reason=(
-        "markdown-it-py before 4.3.0 ends an HTML block at a blank line inside a "
-        "list item (markdown-it#1144, fixed by executablebooks/markdown-it-py#406)"
-    ),
-)
 def test_markdown_it_py_when_list_item_holds_html_with_blank_line_keeps_one_block() -> (
     None
 ):
-    """markdown-it-py reads HTML with a blank line in a list item as one block.
+    """The bundled markdown-it-py reads HTML in a list item as one block.
+
+    The HTML here has a blank line inside it.
 
     This tests the library, not the tool. Before version 4.3.0,
     markdown-it-py ended a <pre> block inside a list item at a blank line,
     where the CommonMark specification, marko, and pandoc keep it going to
-    "</pre>" (markdown-it#1144). 4.3.0 fixed it (markdown-it-py#406), which
-    the first CI run showed when this test, then a strict expected failure
-    on every version, unexpectedly passed. As Copilot's review of pull
-    request 1 suggested, the failure is now expected only before 4.3, which
-    the version range still allows: there it is still a strict canary, and
-    on the locked version it checks that the fix stays in place. The tool
-    doesn't depend on it either way: its marko check refuses such joins, as
-    the "pre-inside-list-item" row of the raw HTML test shows.
+    "</pre>" (markdown-it#1144); 4.3.0 fixed it (markdown-it-py#406). This
+    test used to be a strict expected failure on versions before 4.3, a
+    canary for the bug, because the version range in pyproject.toml still
+    allowed them and the tool's marko check was what refused such joins.
+
+    That changed when the tool began bundling markdown-it-py 4.3.0 and
+    stopped re-reading every result with marko by default. The default run
+    now depends on this fix: without it, the "pre-inside-list-item" row of
+    the raw HTML test above fails, as running the whole suite on 4.2.0 with
+    marko switched off showed. So this is no longer a canary but a guard on
+    the bundled copy: if it is ever replaced by a version without the fix,
+    this test names the cause directly, instead of leaving only the
+    symptom to be traced.
     """
     # Arrange: a list item holding a <pre> block with a blank line inside it,
-    # and markdown-it-py set up as the tool uses it.
+    # and markdown-it-py set up as the tool uses it. Tests import the bundled
+    # copy, because pyproject.toml puts unwrap-markdown/vendor first on the
+    # test run's import path.
     from markdown_it import MarkdownIt
 
     markdown = "- item\n  <pre>\n  one\n\n  two\n  three\n  </pre>\n"
@@ -1770,6 +1763,113 @@ def test_markdown_it_py_when_list_item_holds_html_with_blank_line_keeps_one_bloc
     # around a paragraph here.
     assert token_types.count("html_block") == 1
     assert "paragraph_open" not in token_types[token_types.index("html_block") :]
+
+
+def test_unwrap_text_without_cross_check_never_reads_with_marko(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An ordinary run never calls the marko check, so it never needs marko.
+
+    The default run relies on the bundled markdown-it-py alone; marko re-reads
+    results only when --cross-check asks for it. If the default path still
+    called the marko check, the tool would again fail wherever marko isn't
+    installed, which is the situation this change exists to fix, and every
+    run would take about three times as long. This failed before the change,
+    when every run called the check.
+    """
+
+    # Arrange: replace the marko check with one that fails the test if it's
+    # ever called, and hide marko itself, so either route to it is caught.
+    def fail_if_called(text: str, join_trailing_space_breaks: bool) -> object:
+        """Stand in for the marko check, failing the test if it's called."""
+        raise AssertionError("the marko check ran without --cross-check")
+
+    monkeypatch.setattr(unwrap_markdown, "second_reading_signature", fail_if_called)
+    monkeypatch.setitem(sys.modules, "marko", None)
+
+    # Act: unwrap a wrapped paragraph with the default options, which plan a
+    # join and so reach the point where the check used to run.
+    result = unwrap_text("first\nsecond\n", "lf", False)
+
+    # Assert: the paragraph was joined, so the run finished without touching
+    # the check that would have raised.
+    assert result.new_text == "first second\n"
+    assert result.line_breaks_removed == 1
+
+
+def test_unwrap_text_with_cross_check_when_marko_disagrees_keeps_the_breaks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With --cross-check, a join marko reads differently is refused.
+
+    The cross-check exists to catch a bug in markdown-it-py that marko doesn't
+    share. No such disagreement is known with the bundled 4.3.0, so the test
+    simulates one: the marko check is replaced by a summary that changes
+    whenever the text does, so marko "disagrees" with every join. If the
+    option were accepted but never reached the check, the paragraph would be
+    joined anyway, which is the wiring mistake this test catches. It failed
+    before the change, when unwrap_text had no cross_check option.
+    """
+
+    # Arrange: a marko check that reads any changed text as a different
+    # document, and an ordinary wrapped paragraph that markdown-it-py alone
+    # would join.
+    def disagree_with_every_change(
+        text: str, join_trailing_space_breaks: bool
+    ) -> object:
+        """Stand in for the marko check, summarizing a document as its text.
+
+        Any join changes the text, so this "reads" every joined document as
+        different from the original, which is what a real disagreement looks
+        like to unwrap_lines.
+        """
+        return text
+
+    monkeypatch.setattr(
+        unwrap_markdown, "second_reading_signature", disagree_with_every_change
+    )
+
+    # Act: unwrap it with the cross-check turned on.
+    result = unwrap_text("first\nsecond\n", "lf", False, cross_check=True)
+
+    # Assert: the text is unchanged and nothing was joined, because the check
+    # vetoed the only join; the test above shows the same input is joined
+    # when the check isn't asked for.
+    assert result.new_text == "first\nsecond\n"
+    assert result.line_breaks_removed == 0
+
+
+def test_unwrap_text_with_cross_check_on_mixed_document_gives_same_result() -> None:
+    """The cross-check changes nothing on real documents, it only confirms them.
+
+    With the bundled markdown-it-py 4.3.0, marko agrees with every join the
+    tool makes: the whole test suite passed with the check switched off, and,
+    with it forced on, every test of the tool's output still passed. This test
+    keeps that true on the repository's broadest fixture, a document mixing
+    front matter, headings, lists, quotes, hard breaks, code, a table, link
+    definitions, and HTML, so that someone who turns --cross-check on gets the
+    same output, and a disagreement between the two parsers shows up as a
+    failure here, worth investigating, rather than as a silent difference in
+    users' files. It failed before the change only because unwrap_text had no
+    cross_check option; it is a guard, not a bug fix.
+    """
+    # Arrange: the mixed fixture, read as bytes and decoded, so its line
+    # endings and every other character arrive exactly as stored, and its
+    # result in the default mode, the baseline the cross-check must match.
+    fixture_path = Path(__file__).parent / "fixtures" / "mixed-document-before.md"
+    fixture_text = fixture_path.read_bytes().decode("utf-8")
+    default_result = unwrap_text(fixture_text, "lf", False)
+
+    # Act: unwrap the same document with the cross-check turned on.
+    cross_checked_result = unwrap_text(fixture_text, "lf", False, cross_check=True)
+
+    # Assert: the same text and the same number of joins, and at least one
+    # join, so the comparison isn't between two untouched documents.
+    assert cross_checked_result.new_text == default_result.new_text
+    assert (
+        cross_checked_result.line_breaks_removed == default_result.line_breaks_removed
+    )
+    assert default_result.line_breaks_removed > 0
 
 
 def test_signatures_when_paragraph_is_long_take_time_proportional_to_length() -> None:

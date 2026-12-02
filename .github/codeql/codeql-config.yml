@@ -1,0 +1,13 @@
+# CodeQL settings for the analysis in .github/workflows/codeql.yml.
+#
+# A tool's vendor/ folder holds other projects' code, bundled unchanged from
+# their published releases and never edited here (see
+# unwrap-markdown/vendor/README.md). Findings in it aren't this repository's to
+# fix, and they would come back with every upgrade of a bundled library, so
+# CodeQL skips it, as Ruff, mypy, pytest and Bandit already do. Everything
+# else, including every tool's src/ and tests/, is still scanned.
+
+name: python-text-tools CodeQL configuration
+
+paths-ignore:
+  - "**/vendor/**"

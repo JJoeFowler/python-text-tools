@@ -1,0 +1,71 @@
+# Runs GitHub's CodeQL security analysis on the repository's Python code, on
+# every pull request into develop or main, on pushes to both, weekly, and on
+# demand, and shows what it finds in the Security tab and as annotations on
+# the pull request.
+#
+# This replaces CodeQL's default setup, which GitHub configures from the
+# Settings page and which can't exclude any folder. Default setup scanned the
+# copies of markdown-it-py and mdurl bundled in unwrap-markdown/vendor/, and
+# flagged a regular expression in markdown-it-py that's harmless here, in code
+# this repository must never edit. This workflow runs the same analysis with
+# the vendor folders excluded (see .github/codeql/codeql-config.yml), so the
+# repository's own code stays fully scanned and the bundled libraries don't
+# raise alerts again with each upgrade.
+#
+# Default setup must be turned off in Settings, under Code security, before
+# this workflow can upload results: GitHub refuses an advanced configuration's
+# results while default setup is on.
+#
+# Adapted from GitHub's CodeQL starter workflow. CodeQL only runs here, on
+# GitHub's machines, and is never installed with the tools, so the dependency
+# rules in CONTRIBUTING.md, which cover what the tools ship with, don't apply.
+
+name: CodeQL
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+  schedule:
+    # Weekly, so new CodeQL queries are applied to unchanged code too.
+    - cron: "37 15 * * 0"
+  # Adds a "Run workflow" button on the Actions tab.
+  workflow_dispatch:
+
+# Nothing by default; the job asks for only what it needs.
+permissions: {}
+
+jobs:
+  analyze:
+    # The same name default setup's job had, so a branch rule that requires
+    # this check keeps matching it.
+    name: Analyze (python)
+    runs-on: ubuntu-latest
+    permissions:
+      # To check out the code.
+      contents: read
+      # To upload the findings to code scanning.
+      security-events: write
+      # For the upload to read this run's status.
+      actions: read
+    steps:
+      # All three actions are pinned to exact commits, like CI's and Bandit's,
+      # so a moved tag can't change what runs here.
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: python
+          # Python is analyzed from its source; there's nothing to build.
+          build-mode: none
+          config-file: ./.github/codeql/codeql-config.yml
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: "/language:python"

@@ -8,19 +8,27 @@ Existing formatters such as Prettier (`--prose-wrap never`) and mdformat (`--wra
 
 ## Requirements
 
-Python 3.14 or newer, and two Markdown parsers: [markdown-it-py](https://github.com/executablebooks/markdown-it-py), which finds the line breaks that can be removed, and [marko](https://github.com/frostming/marko), an independent parser that double-checks every result. Both are MIT-licensed; markdown-it-py's one required package, mdurl, is MIT too. They only ever read the document; neither produces the output. The simplest way to get them is the repository's locked environment: from the repository root, run `uv sync --locked` once.
+Python 3.14 or newer, and nothing else: no library has to be installed. The tool reads Markdown with [markdown-it-py](https://github.com/executablebooks/markdown-it-py), which finds the line breaks that can be removed, and carries its own copy of it, with [mdurl](https://github.com/executablebooks/mdurl), the one package markdown-it-py needs, in the [vendor](vendor/README.md) folder. Both are MIT-licensed, bundled unchanged from their published releases at the exact versions `uv.lock` pins, and the script always uses those copies, never an installed version, so every run uses the parser version the tests were run against. The parser only ever reads the document; it never produces the output.
 
-If either library isn't installed, the tool says which and how to install it, exits with code `1`, and touches no file. `--help` works without them.
+The optional `--cross-check` also reads every result with [marko](https://github.com/frostming/marko), a second, independent parser (MIT). marko isn't bundled: it comes with the repository's locked environment (from the repository root, run `uv sync --locked` once). Without `--cross-check`, marko is never used.
+
+If the bundled copy is missing, or the script is run away from its `vendor` folder (for example, a copy of the script on its own) so that some other markdown-it-py or mdurl would be used, or `--cross-check` is given without marko installed, the tool says what to do, exits with code `1`, and touches no file. `--help` works regardless.
 
 ## Usage
 
-From the repository root:
+From the repository root, with any Python 3.14 or newer:
 
 ```bash
-uv run --locked python unwrap-markdown/src/unwrap_markdown.py PATH [PATH ...] [options]
+python unwrap-markdown/src/unwrap_markdown.py PATH [PATH ...] [options]
 ```
 
-Any Python 3.14 or newer with markdown-it-py installed can run the script directly too, such as `python3.14 unwrap-markdown/src/unwrap_markdown.py` on Linux and macOS or `py -3.14 unwrap-markdown\src\unwrap_markdown.py` on Windows.
+On Windows, `py -3.14 unwrap-markdown\src\unwrap_markdown.py` does the same. The script needs no setup, so it can be run straight from a checkout, including by an AI assistant in a sandbox with no network. Running it through the locked environment works too, and is needed for `--cross-check`:
+
+```bash
+uv run --locked python unwrap-markdown/src/unwrap_markdown.py PATH [PATH ...] --cross-check
+```
+
+**If the script fails, report the error; don't work around it.** Its error messages say what to do. Rewriting the tool, or doing its job some other way, loses the protections described below.
 
 Each `PATH` is a Markdown file or a folder. A folder is searched, including its subfolders, for files ending in `.md` or `.markdown`, in any letter case.
 
@@ -32,15 +40,16 @@ Each `PATH` is a Markdown file or a folder. A folder is searched, including its 
 | `--show-diff` | Also print the proposed changes for each file, as a unified diff, and say when line endings will change too. |
 | `--line-ending {native,lf,crlf}` | Which line ending to write. `native` (the default) uses the operating system's own: CRLF on Windows, LF elsewhere. |
 | `--join-trailing-space-breaks` | Also join lines that end in two or more spaces, removing those spaces. See [Forced line breaks](#forced-line-breaks). |
+| `--cross-check` | Also read every result with marko, an independent parser, and keep a paragraph's joins only if it agrees. Needs marko installed, as in the locked environment. See [How it decides](#what-it-never-changes). |
 
 Examples:
 
 ```bash
 # See what would change in one file, with the exact changes
-uv run --locked python unwrap-markdown/src/unwrap_markdown.py notes.md --show-diff
+python unwrap-markdown/src/unwrap_markdown.py notes.md --show-diff
 
 # Unwrap every Markdown file in a folder
-uv run --locked python unwrap-markdown/src/unwrap_markdown.py docs/ --write
+python unwrap-markdown/src/unwrap_markdown.py docs/ --write
 ```
 
 ## What it changes
@@ -57,7 +66,7 @@ When two lines are joined, the line break between them, any spaces at the end of
 
 ## What it never changes
 
-The tool plans joins only inside paragraphs, so it never joins within blocks the parser identifies as headings, tables, code, or raw HTML, and the conservative exceptions below also apply. Joins in prose next to those blocks can still happen when both parsers accept them. In particular, it never joins a line onto, or into, any of these:
+The tool plans joins only inside paragraphs, so it never joins within blocks the parser identifies as headings, tables, code, or raw HTML, and the conservative exceptions below also apply. Joins in prose next to those blocks can still happen when the parser accepts them. In particular, it never joins a line onto, or into, any of these:
 
 - **headings**, in either style (`# Heading`, or text underlined with `===` or `---`), including a heading title written on several lines;
 - **separate list items**: each item keeps its own line, and a continuation line that starts like a list marker, such as an empty `1)`, never has text joined onto it, since that would make it a real item;
@@ -76,7 +85,9 @@ Within the lines it does join, it changes no other character: list markers, numb
 
 Protection covers the whole structure, not just the line with its marker: a table, heading, definition, or code block keeps every internal line break. A few breaks that are safe under CommonMark are kept anyway, because other renderers read them differently: a line whose text starts with `<`, or that contains `]:` as a link or footnote definition does, protects itself and every line after it through the next blank line, and a line containing a tab or a NUL character is neither moved nor joined onto. Keeping too much is better than changing the document.
 
-**How it decides, and how this was checked.** The tool reads the document with markdown-it-py, a widely used CommonMark parser, and removes only the line breaks it reports as ordinary soft breaks inside a paragraph, checking each removal against the original text so that only the next line's indentation and block quote markers go with it. Then it reads the result again, with markdown-it-py and with marko, an independent CommonMark parser, and keeps a paragraph's joins only if both read the document exactly as before, soft breaks aside. This second check exists because no parser is perfect: before version 4.3.0, markdown-it-py ended an HTML block early at a blank line inside a list item, and marko caught it. The locked version has that fix, and the second check stays as insurance against the next such bug.
+**How it decides, and how this was checked.** The tool reads the document with markdown-it-py, a widely used CommonMark parser, and removes only the line breaks it reports as ordinary soft breaks inside a paragraph, checking each removal against the original text so that only the next line's indentation and block quote markers go with it. Then it reads the result again, and keeps a paragraph's joins only if the document reads exactly as before, soft breaks aside.
+
+With `--cross-check`, that second reading is also done with marko, an independent CommonMark parser, and both must agree. That check was once on for every run, because no parser is perfect: before version 4.3.0, markdown-it-py ended an HTML block early at a blank line inside a list item, and marko caught it. The bundled 4.3.0 has the fix, and the whole test suite passes on it with marko switched off, so the check is now optional: it made every run about three times slower and required marko everywhere, for a case the pinned parser already handles. The test suite checks that case directly, and still compares marko's reading with the default results on a mixed sample document, so an upgrade of the bundled parser that reintroduced such a bug would be caught before release. `--cross-check` is there for anyone who wants the second opinion on their own files.
 
 As development-only checks, the tool was also run over a generated stress test of several hundred thousand small documents, over 989 inputs from the test suites of [Prettier](https://github.com/prettier/prettier) and [mdformat](https://github.com/hukkin/mdformat) and the [CommonMark specification](https://spec.commonmark.org/)'s examples, and over a collection of real notes, comparing each before and after under [pandoc](https://pandoc.org/)'s CommonMark reader, a third implementation the tool doesn't use. The pattern behind each difference found became a regression test, seen to fail, and was fixed; the final runs found none. That is evidence for the inputs tried, not a guarantee for untested ones, which is why the dry run and `--show-diff` come first.
 
@@ -114,7 +125,7 @@ A final newline is kept if the file had one, and not added if it didn't.
 | Code | Meaning |
 |------|---------|
 | `0` | Every file was processed successfully, whether or not anything needed changing. |
-| `1` | A parser library isn't installed, so nothing was processed; or at least one path couldn't be processed: it was missing, unreadable, not UTF-8, a link, not a regular Markdown file, had a lone carriage return, changed during the run, or couldn't be written. The others were still processed. |
+| `1` | A library the run needs couldn't be used (the bundled markdown-it-py or mdurl was missing or another copy was found instead, or marko wasn't installed for `--cross-check`), so nothing was processed; or at least one path couldn't be processed: it was missing, unreadable, not UTF-8, a link, not a regular Markdown file, had a lone carriage return, changed during the run, or couldn't be written. The others were still processed. |
 | `2` | The command line was wrong, for example an unknown option or no paths. |
 
 ## Running the tests
@@ -124,3 +135,5 @@ From the repository root:
 ```bash
 uv run --locked pytest unwrap-markdown
 ```
+
+The tests need the locked environment: they use marko, and they compare the bundled libraries with the versions `uv.lock` installs, byte for byte. See [vendor/README.md](vendor/README.md) for how the bundled copies are upgraded.

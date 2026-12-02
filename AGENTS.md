@@ -18,6 +18,7 @@ If anything here conflicts with those documents, they win; flag the conflict to 
 - **Use feature branches.** Start from the latest `develop`. Never commit or push directly to `main` or `develop`, except for the one-time, approved creation of the repo described in the commit guide.
 - **Protect published history.** Never amend or rebase published commits, force-push, bypass branch protection, or turn on auto-merge. If something seems to need history rewritten, stop and let the maintainer decide.
 - **Never invent a test result.** Report exactly what ran and what didn't.
+- **Run the tools; never replace them.** When you're asked to use one of this repo's tools, such as unwrap-markdown, run its script as its README says. If it fails, report the exact error and stop. Don't write your own version, reimplement its logic inline, or do its job some other way: that silently loses the safety checks the tool exists for. unwrap-markdown needs nothing installed; if it still can't run, that's a bug to report.
 - **Never publish private information**: no personal email addresses, credentials, private paths, session links, or conversation IDs in files, commits, trailers, or pull requests.
 
 Assistants working for outside contributors may commit and push to those contributors' own forks and open pull requests without the maintainer's approval. Nothing is merged into this repo without it.
