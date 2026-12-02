@@ -8,6 +8,11 @@
 # normalizing them would destroy what the tests check.
 **/tests/fixtures/** -text
 
+# Bundled libraries are stored exactly as published, byte for byte, so a
+# Windows checkout can't convert their line endings; the tests compare each
+# file with the published package.
+**/vendor/** -text
+
 # Files that are never text.
 *.png binary
 *.jpg binary

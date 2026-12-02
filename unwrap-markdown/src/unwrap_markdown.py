@@ -38,9 +38,9 @@ the source:
    starting with "<" or holding "]:" through the next blank line, inside a
    wiki link, and at lines holding a tab.
 4. Check the result: it must read the same as the original under
-   markdown-it-py and under marko, an independent CommonMark parser, soft
-   breaks aside. Any paragraph whose joins fail the check keeps its breaks
-   (unwrap_lines).
+   markdown-it-py, soft breaks aside, and, with --cross-check, also under
+   marko, an independent CommonMark parser. Any paragraph whose joins fail
+   the check keeps its breaks (unwrap_lines).
 
 The parsers only ever read; the output is always the original source with
 line breaks removed, never something rebuilt from what a parser understood.
@@ -50,14 +50,29 @@ specification, and the maintainer's notes were also compared under pandoc, a
 third, unrelated implementation; that is evidence for the inputs tried, not
 proof for every document.
 
+markdown-it-py, and mdurl, the one library it needs, are bundled with the tool
+in unwrap-markdown/vendor/, unchanged, at the exact versions uv.lock pins, and
+the script always loads them from there (put_bundled_libraries_first). So any
+Python 3.14 or newer runs the script with nothing installed, and every run uses
+the parser version the tests were run against. That pin is what makes the marko
+check safe to leave off by default: markdown-it-py versions before 4.3.0 end an
+HTML block early inside a list item, which only the marko check caught, and
+with 4.3.0 the whole test suite passes with the check off. marko isn't bundled;
+it's needed only for --cross-check, and comes with the locked environment.
+
 By default the script only reports what it would change. Files are written only
 when the --write option is given, and each is replaced safely, through a
 temporary file, so a failure can never leave one half written.
 
-Usage, from the repository root, through the locked environment:
-    uv run --locked python unwrap-markdown/src/unwrap_markdown.py PATH [PATH ...]
+Usage, from the repository root, with any Python 3.14 or newer and nothing
+installed:
+    python unwrap-markdown/src/unwrap_markdown.py PATH [PATH ...]
         [--write] [--show-diff]
         [--line-ending {native,lf,crlf}] [--join-trailing-space-breaks]
+        [--cross-check]
+--cross-check also needs marko, which the locked environment provides:
+    uv run --locked python unwrap-markdown/src/unwrap_markdown.py PATH ...
+        --cross-check
 """
 
 # Annotations are read lazily, so the parser types imported only for type
@@ -82,6 +97,75 @@ if TYPE_CHECKING:
     from markdown_it import MarkdownIt
     from markdown_it.rules_inline import StateInline
     from markdown_it.token import Token
+
+# The folder holding the bundled copies of markdown-it-py and mdurl, beside the
+# tool's src/ folder. resolve() follows a symbolic link to the script, so a
+# linked copy of the script still finds the folder next to the real one.
+BUNDLED_LIBRARIES_FOLDER = Path(__file__).resolve().parent.parent / "vendor"
+
+
+def put_bundled_libraries_first() -> None:
+    """Make Python import markdown-it-py and mdurl from the tool's own copies.
+
+    The tool carries both libraries in unwrap-markdown/vendor/, unchanged from
+    their published releases, at the versions uv.lock pins, so that a Python
+    with nothing installed, such as an AI assistant's sandbox without network
+    access, can run the script. Putting that folder at the front of sys.path,
+    Python's list of places to import from, makes "import markdown_it"
+    and markdown-it-py's own "import mdurl" find the bundled copies. This
+    runs once, when the module is loaded, before anything imports either
+    library; the libraries themselves are still imported only where they're
+    used, so --help needs neither.
+
+    Trap: appending the folder to the end of sys.path looks gentler, but then
+    any installed copy would be found first, and the tool would run on
+    whatever version the machine happens to have. That matters here: version
+    4.2.0, still common, ends an HTML block early inside a list item, and the
+    default run, which no longer re-reads results with marko, relies on the
+    bundled 4.3.0's fix. So the folder goes first.
+
+    Trap: the obvious alternative, importing the copies under a private name
+    such as "unwrap_markdown_vendor.markdown_it", would mean editing the
+    libraries' own imports, since markdown-it-py imports itself and mdurl by
+    their real names. Edited copies could no longer be checked byte for byte
+    against the published packages, which the tests do. So the files stay
+    as published and the import path does the work.
+
+    Limitation: a program that imported markdown-it-py from somewhere else
+    before loading this module keeps that copy, because Python reuses a module
+    that's already imported. Running the script, the only supported use,
+    can't hit this, and main refuses to run on such a copy (see
+    require_libraries). The tests avoid it by putting the same folder first
+    on their own import path, in pyproject.toml.
+
+    The folder always ends up first, exactly once. Any entry already naming
+    it, however it's written, is removed before it's put at the front, so
+    loading the module twice, or in a test run that added it already, leaves
+    one entry, not two.
+
+    Trap: "add it only if it isn't already on sys.path" looks equivalent, but
+    a folder already present further down, put there by PYTHONPATH or a host
+    program, would stay behind entries such as site-packages, and an
+    installed markdown-it-py would win after all (Copilot's review of pull
+    request #3). Entries are compared as resolved folders, not as strings,
+    because PYTHONPATH can name the same folder another way, such as through
+    "..", and Python imports from it all the same.
+    """
+    bundled_folder = BUNDLED_LIBRARIES_FOLDER.resolve()
+    # Slice assignment (sys.path[:] = ...) replaces the contents of the list
+    # Python actually imports from, rather than binding the name sys.path to a
+    # new list, so the module search sees the change immediately, and so does
+    # anything else holding a reference to the same list.
+    sys.path[:] = [
+        str(bundled_folder),
+        *(entry for entry in sys.path if Path(entry).resolve() != bundled_folder),
+    ]
+
+
+# Called here, while the module loads, rather than in main, because tests and
+# other callers use the module's functions without going through main, and
+# every one of them must find the bundled parser, not an installed one.
+put_bundled_libraries_first()
 
 # The file name endings this tool treats as Markdown, compared without regard to
 # case, so "README.MD" counts too.
@@ -203,16 +287,47 @@ BREAK_POSITION_KEY = "unwrap_markdown_break_position"
 
 
 class MissingDependencyError(Exception):
-    """Raised when a library the tool needs, markdown-it-py or marko, is missing.
+    """Raised when a library this run needs can't be imported.
 
-    The tool never installs anything itself. The message is a complete
-    sentence saying what to install, and the command line prints it and exits
-    with code 1 before touching any file. See require_libraries.
+    That's the bundled markdown-it-py, which can only be missing if the
+    tool's vendor folder is, or marko, when --cross-check asks for it. The
+    tool never installs anything itself. The message is a complete sentence
+    saying how to fix it, and the command line prints it and exits with code 1
+    before touching any file. See require_libraries.
     """
 
 
-def require_libraries() -> None:
-    """Check that both parser libraries can be imported, before any work.
+def require_libraries(cross_check: bool) -> None:
+    """Check that the libraries this run needs can be imported, before any work.
+
+    markdown-it-py is always needed, and is bundled, so failing to import it
+    means unwrap-markdown/vendor/ is missing or damaged: the advice is to
+    restore that folder, not to install anything, since installing a copy
+    would run the tool on an unpinned version.
+
+    Trap: importing successfully isn't enough. If the vendor folder is
+    missing, for example because only this script was copied somewhere,
+    "import markdown_it" quietly finds any installed copy instead, perhaps
+    4.2.0, whose HTML-block bug the default run relies on the bundled 4.3.0
+    to have fixed. So the imported module's file must be inside
+    BUNDLED_LIBRARIES_FOLDER, or the run is refused with advice to run the
+    script from its place in the repository. The folder is read when this
+    runs, not when the module loads, so a test can point it elsewhere. A
+    module with no __file__ can't be confirmed as the bundled copy, so it is
+    refused too.
+
+    Trap: checking markdown-it-py alone isn't enough either. markdown-it-py
+    imports mdurl by its ordinary name, so a program that imported another
+    mdurl before loading this module leaves that copy in sys.modules, where
+    putting the vendor folder first can't replace it, and the bundled parser
+    would run on an unpinned mdurl (Copilot's review of pull request #3). So
+    the same check is made for mdurl, after markdown-it-py, whose import
+    brings mdurl in.
+
+    marko is needed only with
+    --cross-check, and isn't bundled: the advice is the locked environment,
+    or running without the option. A run without --cross-check never imports
+    marko, so it works wherever marko isn't installed, which is most places.
 
     main calls this after reading the command line, so --help works without
     the libraries, and before finding or reading any file, so a missing
@@ -220,23 +335,58 @@ def require_libraries() -> None:
     libraries are imported where they're used, not at the top of the module,
     for the same reason.
 
+    Args:
+        cross_check: True if the run was asked to check every result with
+            marko too, which makes marko required.
+
     Raises:
-        MissingDependencyError: If markdown-it-py or marko can't be imported.
+        MissingDependencyError: If markdown-it-py or mdurl can't be imported,
+            or the copy imported isn't the bundled one, or if cross_check is
+            True and marko can't be imported.
     """
+    bundled_folder = BUNDLED_LIBRARIES_FOLDER.resolve()
+    # Each bundled library as its import name and its package name, the one
+    # people know it by. markdown-it-py comes first: importing it imports
+    # mdurl, so the mdurl check then sees the copy the parser is really using.
     for import_name, package_name in (
         ("markdown_it", "markdown-it-py"),
-        ("marko", "marko"),
+        ("mdurl", "mdurl"),
     ):
         try:
-            __import__(import_name)
+            library_module = __import__(import_name)
         except ImportError as error:
             raise MissingDependencyError(
-                f"unwrap-markdown needs the {package_name} library, which isn't "
-                "installed for this Python. From the repository root, run "
-                "'uv sync --locked' and then run the tool with "
-                "'uv run --locked python unwrap-markdown/src/unwrap_markdown.py', "
-                f"or install {package_name} for this Python."
+                "unwrap-markdown can't import its bundled copy of the "
+                f"{package_name} library, which should be in the "
+                "unwrap-markdown/vendor folder next to the tool's src folder. "
+                "Restore that folder from the repository, for example with "
+                "'git checkout -- unwrap-markdown/vendor'; don't install "
+                f"{package_name} instead, since the tool is pinned to the "
+                "bundled version."
             ) from error
+        module_file = getattr(library_module, "__file__", None)
+        if module_file is None or not Path(module_file).resolve().is_relative_to(
+            bundled_folder
+        ):
+            raise MissingDependencyError(
+                f"unwrap-markdown found {package_name} at {module_file}, which "
+                f"isn't its bundled copy in {bundled_folder}. The tool is pinned "
+                "to that copy: run unwrap_markdown.py from its place in the "
+                "repository, with the vendor folder beside its src folder, "
+                "rather than a copy of the script on its own."
+            )
+    if not cross_check:
+        return
+    try:
+        __import__("marko")
+    except ImportError as error:
+        raise MissingDependencyError(
+            "--cross-check needs the marko library, which isn't installed for "
+            "this Python. From the repository root, run 'uv sync --locked' and "
+            "then run the tool with 'uv run --locked python "
+            "unwrap-markdown/src/unwrap_markdown.py' and --cross-check, or run "
+            "it without --cross-check, which doesn't need marko."
+        ) from error
 
 
 def create_markdown_parser() -> MarkdownIt:
@@ -261,7 +411,8 @@ def create_markdown_parser() -> MarkdownIt:
     construct that was tried and abandoned leaves no record. It changes
     nothing about how the document is parsed.
 
-    Precondition: markdown-it-py is installed; main checks this first, with
+    Precondition: markdown-it-py can be imported, which the bundled copy
+    ensures (put_bundled_libraries_first); main checks this first, with
     require_libraries. Called without it, this raises ImportError.
 
     Returns:
@@ -738,11 +889,18 @@ def second_reading_signature(text: str, join_trailing_space_breaks: bool) -> obj
     block inside a list item at a blank line, where the CommonMark
     specification, and the marko and pandoc parsers, keep the block going. A
     join approved there would change the document for every renderer that
-    follows the specification. So every result is also read with marko, a separate
-    pure-Python CommonMark parser written independently of markdown-it, and a
-    join is kept only if both parsers read the document the same before and
-    after. Two parsers that share a mistake can still both be wrong, but a
-    mistake in one alone is caught.
+    follows the specification. So, with --cross-check, every result is also
+    read with marko, a separate pure-Python CommonMark parser written
+    independently of markdown-it, and a join is kept only if both parsers
+    read the document the same before and after. Two parsers that share a
+    mistake can still both be wrong, but a mistake in one alone is caught.
+
+    It's optional because the tool now bundles markdown-it-py 4.3.0, which
+    has that fix, and the whole test suite passes on it with this check off:
+    reading every result twice made each run about three times slower and
+    made marko a requirement everywhere, for a check that no known input
+    needs. It remains for anyone who wants the second opinion, and the tests
+    keep it working.
 
     The summary walks marko's syntax tree: each element's type and public
     attributes, such as a list's tightness or a link's destination and
@@ -761,7 +919,8 @@ def second_reading_signature(text: str, join_trailing_space_breaks: bool) -> obj
         join_trailing_space_breaks: True if hard breaks count as spaces.
 
     Precondition: marko is installed; main checks this first, with
-    require_libraries.
+    require_libraries, when --cross-check is given. Called without it, this
+    raises ImportError.
 
     Returns:
         A comparable summary of the parsed document.
@@ -807,51 +966,76 @@ def second_reading_signature(text: str, join_trailing_space_breaks: bool) -> obj
     return summarize(marko.Markdown().parse(text))
 
 
-def unwrap_lines(lines: list[str], join_trailing_space_breaks: bool) -> list[str]:
+def unwrap_lines(
+    lines: list[str], join_trailing_space_breaks: bool, *, cross_check: bool = False
+) -> list[str]:
     """Join the wrapped lines in a whole Markdown document.
 
     markdown-it-py decides which line breaks are ordinary soft breaks inside
     paragraphs (plan_joins), and the joins are made on the source text
     (apply_join_plan). Then the result is checked: it must read the same as
-    the original under markdown-it-py (parse_signature) and under marko
-    (second_reading_signature), ignoring only the soft breaks removed. The
-    checks are a second line of defense, never what allows a join.
+    the original under markdown-it-py (parse_signature), and, if cross_check
+    is True, also under marko (second_reading_signature), ignoring only the
+    soft breaks removed. The checks are a second line of defense, never what
+    allows a join. Without cross_check, marko is never imported or called.
 
     If the check fails, the joins are split in half by paragraph, and each
     half is tried on its own, splitting again as needed, so one disputed
     paragraph costs only its own joins, and finding it takes a few parses
     rather than one per paragraph. The combined result is checked once more
     before it is used; if even that fails, the larger passing half is kept.
-    Every nonempty set of joins returned has passed both signature checks; if
+    Every nonempty set of joins returned has passed every check that ran; if
     no joins qualify, the original lines are returned without a second read.
 
     Args:
         lines: The document's lines, without line endings.
         join_trailing_space_breaks: True if lines ending in two or more spaces
             may be joined.
+        cross_check: True to also require that marko reads each result the
+            same as the original, the --cross-check option. Keyword-only, so
+            a call can't pass it by position and mean something else.
 
     Returns:
         The document's lines after joining, in order.
 
-    Precondition: markdown-it-py and marko are installed (require_libraries).
+    Precondition: markdown-it-py can be imported, and marko too when
+    cross_check is True (require_libraries).
     """
     parser = create_markdown_parser()
     planned_joins = plan_joins(lines, parser, join_trailing_space_breaks)
     if not planned_joins:
         return list(lines)
-    original_text = text_for_parsing(lines)
-    original_signatures = (
-        parse_signature(original_text, parser, join_trailing_space_breaks),
-        second_reading_signature(original_text, join_trailing_space_breaks),
-    )
+
+    def document_signatures(text: str) -> tuple[object, object]:
+        """Summarize what a document means, under each parser this run uses.
+
+        Both modes return a pair of the same shape, so the comparison and the
+        halving below work unchanged in either. The marko summary is None when
+        cross_check is off: None is the same for every text, so it can never
+        make two documents compare as different, and marko is never imported.
+
+        Args:
+            text: The whole document, with LF line endings, as from
+                text_for_parsing.
+
+        Returns:
+            The markdown-it-py summary (parse_signature), then the marko
+            summary (second_reading_signature), or None without cross_check.
+        """
+        primary_signature = parse_signature(text, parser, join_trailing_space_breaks)
+        if not cross_check:
+            return (primary_signature, None)
+        return (
+            primary_signature,
+            second_reading_signature(text, join_trailing_space_breaks),
+        )
+
+    original_signatures = document_signatures(text_for_parsing(lines))
 
     def reads_the_same(kept_text_start: dict[int, int]) -> bool:
         """Check that making these joins leaves the document reading the same."""
         new_text = text_for_parsing(apply_join_plan(lines, kept_text_start))
-        return (
-            parse_signature(new_text, parser, join_trailing_space_breaks),
-            second_reading_signature(new_text, join_trailing_space_breaks),
-        ) == original_signatures
+        return document_signatures(new_text) == original_signatures
 
     def safe_joins(paragraph_joins: list[dict[int, int]]) -> dict[int, int]:
         """Find a passing subset of these paragraphs' joins by halving rejected batches.
@@ -932,7 +1116,11 @@ def split_into_lines(text: str) -> tuple[list[str], bool]:
 
 
 def unwrap_text(
-    original_text: str, line_ending_choice: str, join_trailing_space_breaks: bool
+    original_text: str,
+    line_ending_choice: str,
+    join_trailing_space_breaks: bool,
+    *,
+    cross_check: bool = False,
 ) -> UnwrapResult:
     """Unwrap a whole document and apply the chosen line ending.
 
@@ -952,6 +1140,8 @@ def unwrap_text(
             LINE_ENDING_CHOICES.
         join_trailing_space_breaks: True if lines ending in two or more spaces
             may be joined.
+        cross_check: True to also check every result with marko, as
+            --cross-check does; see unwrap_lines.
 
     Returns:
         The new text, and how many line breaks were joined, not counting any
@@ -967,7 +1157,9 @@ def unwrap_text(
             command line allows only those, so this means a programming error.
     """
     original_lines, ends_with_newline = split_into_lines(original_text)
-    new_lines = unwrap_lines(original_lines, join_trailing_space_breaks)
+    new_lines = unwrap_lines(
+        original_lines, join_trailing_space_breaks, cross_check=cross_check
+    )
     # Joining is the only change unwrap_lines makes, so each missing line is
     # exactly one removed line break.
     line_breaks_removed = len(original_lines) - len(new_lines)
@@ -1162,6 +1354,8 @@ def process_file(
     line_ending_choice: str,
     join_trailing_space_breaks: bool,
     write_changes: bool,
+    *,
+    cross_check: bool = False,
 ) -> FileReport:
     """Unwrap one file, or work out what unwrapping it would do.
 
@@ -1202,6 +1396,8 @@ def process_file(
             may be joined.
         write_changes: True to write the result; False for a dry run, which
             never creates, changes, or replaces any file.
+        cross_check: True to also check every result with marko, as
+            --cross-check does; see unwrap_lines.
 
     Returns:
         A report of what happened, or would happen, to the file.
@@ -1240,7 +1436,10 @@ def process_file(
 
     try:
         result = unwrap_text(
-            original_text, line_ending_choice, join_trailing_space_breaks
+            original_text,
+            line_ending_choice,
+            join_trailing_space_breaks,
+            cross_check=cross_check,
         )
     except UnsupportedLineEndingError as line_ending_error:
         return skipped(str(line_ending_error))
@@ -1473,15 +1672,21 @@ def build_argument_parser() -> argparse.ArgumentParser:
 
     The public command line is: one or more paths, as Path objects; --write and
     --show-diff, both off by default; --line-ending, one of native, lf, or
-    crlf, default native; and --join-trailing-space-breaks, off by default.
-    Every default is the cautious choice, so a command with no options can
-    never change a file: it's a dry run, keeps each file's own line endings
-    when there's nothing to join, and keeps two-space breaks. The README and
-    this parser must change together.
+    crlf, default native; --join-trailing-space-breaks, off by default; and
+    --cross-check, off by default. Every default that decides whether a file
+    changes is the cautious choice, so a command with no options can never
+    change a file: it's a dry run, keeps each file's own line endings when
+    there's nothing to join, and keeps two-space breaks. --cross-check is the
+    exception, off by default although it is the more cautious setting,
+    because it needs marko, which most places running the tool don't have,
+    and the bundled markdown-it-py makes it unnecessary for every known input
+    (see second_reading_signature). The README and this parser must change
+    together.
 
     Returns:
         A parser whose parse_args returns a namespace with paths, write,
-        show_diff, line_ending, and join_trailing_space_breaks. For --help it
+        show_diff, line_ending, join_trailing_space_breaks, and cross_check.
+        For --help it
         prints the help and exits with code 0; for an invalid command line it
         prints the problem and exits with code 2, by raising SystemExit.
     """
@@ -1512,6 +1717,14 @@ def build_argument_parser() -> argparse.ArgumentParser:
         "--join-trailing-space-breaks",
         action="store_true",
         help="also join lines that end in two or more spaces",
+    )
+    parser.add_argument(
+        "--cross-check",
+        action="store_true",
+        help=(
+            "also check every result with marko, a second, independent Markdown "
+            "parser (needs marko installed, as in the locked environment)"
+        ),
     )
     return parser
 
@@ -1617,13 +1830,14 @@ def main(command_line_arguments: list[str] | None = None) -> int:
 
     Returns:
         0 if every selected and named path was processed, including when
-        nothing needed changing; 1 if any was skipped, or if a parser library
-        is missing, in which case nothing is processed. --help exits with code
+        nothing needed changing; 1 if any was skipped, or if a library the run
+        needs is missing (see require_libraries), in which case nothing is
+        processed. --help exits with code
         0, and an invalid command line with code 2, by raising SystemExit.
     """
     parsed_arguments = build_argument_parser().parse_args(command_line_arguments)
     try:
-        require_libraries()
+        require_libraries(parsed_arguments.cross_check)
     except MissingDependencyError as error:
         print(error, file=sys.stderr)
         return 1
@@ -1658,6 +1872,7 @@ def main(command_line_arguments: list[str] | None = None) -> int:
                 parsed_arguments.line_ending,
                 parsed_arguments.join_trailing_space_breaks,
                 write_changes,
+                cross_check=parsed_arguments.cross_check,
             )
         )
 

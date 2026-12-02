@@ -1,6 +1,6 @@
 # python-text-tools
 
-Small, focused Python tools for working with text files. Each tool does one job and changes nothing it doesn't need to. Tools use well-established libraries rather than reinventing what those libraries already do well; each tool's README lists what it needs and gives the exact command to run it. unwrap-markdown uses markdown-it-py and marko to understand Markdown, and edits the original text directly, without rendering or reformatting it.
+Small, focused Python tools for working with text files. Each tool does one job and changes nothing it doesn't need to. Tools use well-established libraries rather than reinventing what those libraries already do well; each tool's README lists what it needs and gives the exact command to run it. unwrap-markdown uses markdown-it-py to understand Markdown, and edits the original text directly, without rendering or reformatting it; it carries its own copy of the library, so it runs with nothing installed.
 
 ## Tools
 
@@ -13,18 +13,24 @@ Each tool lives in its own folder, with a README explaining how to use it.
 
 ## Requirements
 
-Python 3.14 or newer, and [uv](https://docs.astral.sh/uv/), which installs the exact library versions recorded in `uv.lock`. The libraries each tool needs are listed in its README.
+Python 3.14 or newer. To develop or test the tools, also [uv](https://docs.astral.sh/uv/), which installs the exact library versions recorded in `uv.lock`. What each tool needs to run is listed in its README.
 
 ## Using a tool
 
-The first tool, `unwrap-markdown`, is on the `develop` branch; no release has been published yet. For a stable version, use a tagged release from the [Releases](https://github.com/JJoeFowler/python-text-tools/releases) page once one exists. From the repo's root folder, create the locked environment once, then run the tool through it. The same commands work on Linux, macOS, and Windows:
+The first tool, `unwrap-markdown`, is on the `develop` branch; no release has been published yet. For a stable version, use a tagged release from the [Releases](https://github.com/JJoeFowler/python-text-tools/releases) page once one exists. unwrap-markdown bundles the library it needs, so any Python 3.14 or newer runs it straight from a checkout, with nothing to install:
+
+```bash
+python unwrap-markdown/src/unwrap_markdown.py --help
+```
+
+You can also create the locked environment once and run a tool through it, which is how the tests run and what a tool's optional extras may need. The same commands work on Linux, macOS, and Windows:
 
 ```bash
 uv sync --locked
 uv run --locked python unwrap-markdown/src/unwrap_markdown.py --help
 ```
 
-You can also run a tool with any Python 3.14 or newer that has the tool's listed libraries installed. If one is missing, the tool says what to install and stops without touching any file.
+If a tool needs a library that isn't available, it says what to do and stops without touching any file. **If a tool fails, report the error rather than working around it**, whether you're a person or an AI assistant: rewriting a tool, or doing its job some other way, loses the protections it exists to provide.
 
 Tools that change files do a dry run by default: they report what they would change and write nothing until you ask them to.
 
