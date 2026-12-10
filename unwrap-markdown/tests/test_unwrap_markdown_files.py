@@ -623,13 +623,13 @@ def test_main_when_no_paths_are_given_exits_with_two(
             ["markdown-it-py", "unwrap-markdown/vendor"],
             id="bundled-markdown-it-py",
         ),
-        # marko is needed only for --cross-check, and isn't bundled: the fix
-        # is the locked environment, or leaving the option off.
+        # marko is needed only for --verify-with-marko, and isn't bundled: the
+        # fix is the locked environment, or leaving the option off.
         pytest.param(
             "marko",
-            ["--cross-check"],
-            ["marko", "--cross-check", "uv sync --locked"],
-            id="marko-for-cross-check",
+            ["--verify-with-marko"],
+            ["marko", "--verify-with-marko", "uv sync --locked"],
+            id="marko-for-verify-with-marko",
         ),
     ],
 )
@@ -650,7 +650,7 @@ def test_main_when_needed_library_is_missing_exits_one_and_touches_nothing(
     test first and failed before it existed. This version was changed, and
     failed again, when markdown-it-py became bundled (so the advice for it
     is to restore the vendor folder) and marko became needed only for
-    --cross-check (so the option is what makes it required).
+    --verify-with-marko (so the option is what makes it required).
 
     Args:
         tmp_path: A fresh folder from pytest for the test file.
@@ -779,7 +779,7 @@ def test_main_when_mdurl_is_not_the_bundled_copy_exits_one_and_touches_nothing(
     assert markdown_file.read_bytes() == b"first\nsecond\n"
 
 
-def test_main_when_marko_is_missing_without_cross_check_still_unwraps(
+def test_main_when_marko_is_missing_without_verify_with_marko_still_unwraps(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An ordinary run doesn't need marko, so its absence changes nothing.
@@ -788,7 +788,7 @@ def test_main_when_marko_is_missing_without_cross_check_still_unwraps(
     it. Most places the tool runs, including AI assistants' sandboxes, don't
     have it, and the refusal led one assistant to write its own replacement
     for the tool instead. The default run now relies on the bundled, pinned
-    markdown-it-py alone, and marko is needed only for --cross-check. This
+    markdown-it-py alone, and marko is needed only for --verify-with-marko. This
     test is the positive control for the refusal test above: hiding marko
     must stop only the runs that asked for it. It failed before the change,
     when the run exited with code 1.
@@ -803,9 +803,9 @@ def test_main_when_marko_is_missing_without_cross_check_still_unwraps(
     markdown_file.write_bytes(b"first\nsecond\n")
     monkeypatch.setitem(sys.modules, "marko", None)
 
-    # Act: run with --write and without --cross-check, as everyday use does,
-    # with LF endings requested so the expected bytes are the same on every
-    # operating system.
+    # Act: run with --write and without --verify-with-marko, as everyday use
+    # does, with LF endings requested so the expected bytes are the same on
+    # every operating system.
     exit_code = main([str(markdown_file), "--write", "--line-ending", "lf"])
 
     # Assert: a clean exit, and the paragraph joined on disk, which shows the

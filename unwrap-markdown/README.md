@@ -10,9 +10,9 @@ Existing formatters such as Prettier (`--prose-wrap never`) and mdformat (`--wra
 
 Python 3.14 or newer, and nothing else: no library has to be installed. The tool reads Markdown with [markdown-it-py](https://github.com/executablebooks/markdown-it-py), which finds the line breaks that can be removed, and carries its own copy of it, with [mdurl](https://github.com/executablebooks/mdurl), the one package markdown-it-py needs, in the [vendor](vendor/README.md) folder. Both are MIT-licensed, bundled unchanged from their published releases at the exact versions `uv.lock` pins, and the script always uses those copies, never an installed version, so every run uses the parser version the tests were run against. The parser only ever reads the document; it never produces the output.
 
-The optional `--cross-check` also reads every result with [marko](https://github.com/frostming/marko), a second, independent parser (MIT). marko isn't bundled: it comes with the repository's locked environment (from the repository root, run `uv sync --locked` once). Without `--cross-check`, marko is never used.
+The optional `--verify-with-marko` also reads every result with [marko](https://github.com/frostming/marko), a second, independent parser (MIT). marko isn't bundled: it comes with the repository's locked environment (from the repository root, run `uv sync --locked` once). Without `--verify-with-marko`, marko is never used.
 
-If the bundled copy is missing, or the script is run away from its `vendor` folder (for example, a copy of the script on its own) so that some other markdown-it-py or mdurl would be used, or `--cross-check` is given without marko installed, the tool says what to do, exits with code `1`, and touches no file. `--help` works regardless.
+If the bundled copy is missing, or the script is run away from its `vendor` folder (for example, a copy of the script on its own) so that some other markdown-it-py or mdurl would be used, or `--verify-with-marko` is given without marko installed, the tool says what to do, exits with code `1`, and touches no file. `--help` works regardless.
 
 ## Usage
 
@@ -22,10 +22,10 @@ From the repository root, with any Python 3.14 or newer:
 python unwrap-markdown/src/unwrap_markdown.py PATH [PATH ...] [options]
 ```
 
-On Windows, `py -3.14 unwrap-markdown\src\unwrap_markdown.py` does the same. The script needs no setup, so it can be run straight from a checkout, including by an AI assistant in a sandbox with no network. Running it through the locked environment works too, and is needed for `--cross-check`:
+On Windows, `py -3.14 unwrap-markdown\src\unwrap_markdown.py` does the same. The script needs no setup, so it can be run straight from a checkout, including by an AI assistant in a sandbox with no network. Running it through the locked environment works too, and is needed for `--verify-with-marko`:
 
 ```bash
-uv run --locked python unwrap-markdown/src/unwrap_markdown.py PATH [PATH ...] --cross-check
+uv run --locked python unwrap-markdown/src/unwrap_markdown.py PATH [PATH ...] --verify-with-marko
 ```
 
 **If the script fails, report the error; don't work around it.** Its error messages say what to do. Rewriting the tool, or doing its job some other way, loses the protections described below.
@@ -37,10 +37,11 @@ Each `PATH` is a Markdown file or a folder. A folder is searched, including its 
 | Option | What it does |
 |--------|--------------|
 | `--write` | Actually change the files. Without it, nothing is written. |
+| `--check` | Change nothing, and exit with code `3` if any file has lines to join. For automated checks; see [Checking in CI](#checking-in-ci). Can't be combined with `--write`. |
 | `--show-diff` | Also print the proposed changes for each file, as a unified diff, and say when line endings will change too. |
 | `--line-ending {native,lf,crlf}` | Which line ending to write. `native` (the default) uses the operating system's own: CRLF on Windows, LF elsewhere. |
 | `--join-trailing-space-breaks` | Also join lines that end in two or more spaces, removing those spaces. See [Forced line breaks](#forced-line-breaks). |
-| `--cross-check` | Also read every result with marko, an independent parser, and keep a paragraph's joins only if it agrees. Needs marko installed, as in the locked environment. See [How it decides](#what-it-never-changes). |
+| `--verify-with-marko` | Also read every result with marko, an independent parser, and keep a paragraph's joins only if it agrees. Needs marko installed, as in the locked environment. See [How it decides](#what-it-never-changes). |
 
 Examples:
 
@@ -50,7 +51,18 @@ python unwrap-markdown/src/unwrap_markdown.py notes.md --show-diff
 
 # Unwrap every Markdown file in a folder
 python unwrap-markdown/src/unwrap_markdown.py docs/ --write
+
+# Fail if any Markdown file in a folder still has lines to join
+python unwrap-markdown/src/unwrap_markdown.py docs/ --check
 ```
+
+### Checking in CI
+
+A dry run exits with code `0` whenever every file could be read, even when files would change, so it can't fail a pull request. `--check` can: it reports each file exactly as a dry run does, writes nothing, ends with "Check passed" or "Check failed", giving the number of files that need unwrapping and of paths that couldn't be processed, and exits with code `3` if any file has lines to join. Code `3` is kept apart from `1`, so a workflow can tell "these documents need unwrapping" from "the tool couldn't process a path". If both happen in one run, the exit code is `1`, because a path that couldn't be processed wasn't checked.
+
+Only joins fail the check. A file whose only change would be its line endings, which an explicit `--line-ending` can cause, passes, because Git can check the same commit out with LF on one machine and CRLF on another, and the check must give the same answer on both. Other options apply as usual: `--show-diff` prints what would change into the job's log, and `--join-trailing-space-breaks` makes two-space breaks count as lines to join.
+
+To fix the files a failed check names, run the same command with `--write` in place of `--check`, review the result, and commit it.
 
 ## What it changes
 
@@ -87,7 +99,7 @@ Protection covers the whole structure, not just the line with its marker: a tabl
 
 **How it decides, and how this was checked.** The tool reads the document with markdown-it-py, a widely used CommonMark parser, and removes only the line breaks it reports as ordinary soft breaks inside a paragraph, checking each removal against the original text so that only the next line's indentation and block quote markers go with it. Then it reads the result again, and keeps a paragraph's joins only if the document reads exactly as before, soft breaks aside.
 
-With `--cross-check`, that second reading is also done with marko, an independent CommonMark parser, and both must agree. That check was once on for every run, because no parser is perfect: before version 4.3.0, markdown-it-py ended an HTML block early at a blank line inside a list item, and marko caught it. The bundled 4.3.0 has the fix, and the whole test suite passes on it with marko switched off, so the check is now optional: it made every run about three times slower and required marko everywhere, for a case the pinned parser already handles. The test suite checks that case directly, and still compares marko's reading with the default results on a mixed sample document, so an upgrade of the bundled parser that reintroduced such a bug would be caught before release. `--cross-check` is there for anyone who wants the second opinion on their own files.
+With `--verify-with-marko`, that second reading is also done with marko, an independent CommonMark parser, and both must agree. That check was once on for every run, because no parser is perfect: before version 4.3.0, markdown-it-py ended an HTML block early at a blank line inside a list item, and marko caught it. The bundled 4.3.0 has the fix, and the whole test suite passes on it with marko switched off, so the check is now optional: it made every run about three times slower and required marko everywhere, for a case the pinned parser already handles. The test suite checks that case directly, and still compares marko's reading with the default results on a mixed sample document, so an upgrade of the bundled parser that reintroduced such a bug would be caught before release. `--verify-with-marko` is there for anyone who wants the second opinion on their own files.
 
 As development-only checks, the tool was also run over a generated stress test of several hundred thousand small documents, over 989 inputs from the test suites of [Prettier](https://github.com/prettier/prettier) and [mdformat](https://github.com/hukkin/mdformat) and the [CommonMark specification](https://spec.commonmark.org/)'s examples, and over a collection of real notes, comparing each before and after under [pandoc](https://pandoc.org/)'s CommonMark reader, a third implementation the tool doesn't use. The pattern behind each difference found became a regression test, seen to fail, and was fixed; the final runs found none. That is evidence for the inputs tried, not a guarantee for untested ones, which is why the dry run and `--show-diff` come first.
 
@@ -124,9 +136,10 @@ A final newline is kept if the file had one, and not added if it didn't.
 
 | Code | Meaning |
 |------|---------|
-| `0` | Every file was processed successfully, whether or not anything needed changing. |
-| `1` | A library the run needs couldn't be used (the bundled markdown-it-py or mdurl was missing or another copy was found instead, or marko wasn't installed for `--cross-check`), so nothing was processed; or at least one path couldn't be processed: it was missing, unreadable, not UTF-8, a link, not a regular Markdown file, had a lone carriage return, changed during the run, or couldn't be written. The others were still processed. |
-| `2` | The command line was wrong, for example an unknown option or no paths. |
+| `0` | Every file was processed successfully, whether or not anything needed changing; with `--check`, also that no file has lines to join. |
+| `1` | A library the run needs couldn't be used (the bundled markdown-it-py or mdurl was missing or another copy was found instead, or marko wasn't installed for `--verify-with-marko`), so nothing was processed; or at least one path couldn't be processed: it was missing, unreadable, not UTF-8, a link, not a regular Markdown file, had a lone carriage return, changed during the run, or couldn't be written. The others were still processed. |
+| `2` | The command line was wrong, for example an unknown option, no paths, or `--write` with `--check`. |
+| `3` | Only with `--check`: every path was processed, and at least one file has lines to join. Nothing was written. |
 
 ## Running the tests
 
