@@ -26,4 +26,4 @@ Upgrade deliberately, as its own change, and only to a release that meets the de
 1. Update the version in `uv.lock` (for example, `uv lock --upgrade-package markdown-it-py`), with the maintainer's approval, then `uv sync --locked`.
 2. Replace the library's folder here with the package folder from the newly installed copy (in the environment's `site-packages`), leaving out `__pycache__`, and replace its license files from the same release.
 3. Update the table above.
-4. Run all four checks. The bundled-library tests confirm the copy matches the lock; the rest of the suite, including the `--verify-with-marko` comparison with marko, confirms the new parser still reads documents the way the tool relies on.
+4. Run all four checks. The bundled-library tests confirm the copy matches the lock; the rest of the suite, including the tests that compare marko's reading with the default results, confirms the new parser still reads documents the way the tool relies on.

@@ -1802,13 +1802,13 @@ def test_unwrap_text_with_verify_with_marko_when_marko_disagrees_keeps_the_break
 ) -> None:
     """With --verify-with-marko, a join marko reads differently is refused.
 
-    The marko verification exists to catch a bug in markdown-it-py that marko doesn't
-    share. No such disagreement is known with the bundled 4.3.0, so the test
-    simulates one: the marko check is replaced by a summary that changes
-    whenever the text does, so marko "disagrees" with every join. If the
-    option were accepted but never reached the check, the paragraph would be
-    joined anyway, which is the wiring mistake this test catches. It failed
-    before the change, when unwrap_text had no verify_with_marko option.
+    The marko verification exists to catch a bug in markdown-it-py that marko
+    doesn't share. No such disagreement is known with the bundled 4.3.0, so the
+    test simulates one: the marko check is replaced by a summary that changes
+    whenever the text does, so marko "disagrees" with every join. If the option
+    were accepted but never reached the check, the paragraph would be joined
+    anyway, which is the wiring mistake this test catches. It failed before the
+    change, when unwrap_text had no verify_with_marko option.
     """
 
     # Arrange: a marko check that reads any changed text as a different
@@ -1842,22 +1842,23 @@ def test_unwrap_text_with_verify_with_marko_when_marko_disagrees_keeps_the_break
 def test_unwrap_text_with_verify_with_marko_on_mixed_document_gives_same_result() -> (
     None
 ):
-    """The marko verification changes nothing on real documents, it only confirms them.
+    """The marko verification only confirms results; it changes none on real documents.
 
     With the bundled markdown-it-py 4.3.0, marko agrees with every join the
     tool makes: the whole test suite passed with the check switched off, and,
     with it forced on, every test of the tool's output still passed. This test
     keeps that true on the repository's broadest fixture, a document mixing
     front matter, headings, lists, quotes, hard breaks, code, a table, link
-    definitions, and HTML, so that someone who turns --verify-with-marko on gets the
-    same output, and a disagreement between the two parsers shows up as a
-    failure here, worth investigating, rather than as a silent difference in
-    users' files. It failed before the change only because unwrap_text had no
-    verify_with_marko option; it is a guard, not a bug fix.
+    definitions, and HTML, so that someone who turns --verify-with-marko on
+    gets the same output, and a disagreement between the two parsers shows up
+    as a failure here, worth investigating, rather than as a silent difference
+    in users' files. It failed before the change only because unwrap_text had
+    no verify_with_marko option; it is a guard, not a bug fix.
     """
     # Arrange: the mixed fixture, read as bytes and decoded, so its line
     # endings and every other character arrive exactly as stored, and its
-    # result in the default mode, the baseline the marko verification must match.
+    # result in the default mode, the baseline the marko verification must
+    # match.
     fixture_path = Path(__file__).parent / "fixtures" / "mixed-document-before.md"
     fixture_text = fixture_path.read_bytes().decode("utf-8")
     default_result = unwrap_text(fixture_text, "lf", False)

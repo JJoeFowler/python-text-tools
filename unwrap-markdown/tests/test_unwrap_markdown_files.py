@@ -623,8 +623,8 @@ def test_main_when_no_paths_are_given_exits_with_two(
             ["markdown-it-py", "unwrap-markdown/vendor"],
             id="bundled-markdown-it-py",
         ),
-        # marko is needed only for --verify-with-marko, and isn't bundled: the fix
-        # is the locked environment, or leaving the option off.
+        # marko is needed only for --verify-with-marko, and isn't bundled: the
+        # fix is the locked environment, or leaving the option off.
         pytest.param(
             "marko",
             ["--verify-with-marko"],
@@ -803,9 +803,9 @@ def test_main_when_marko_is_missing_without_verify_with_marko_still_unwraps(
     markdown_file.write_bytes(b"first\nsecond\n")
     monkeypatch.setitem(sys.modules, "marko", None)
 
-    # Act: run with --write and without --verify-with-marko, as everyday use does,
-    # with LF endings requested so the expected bytes are the same on every
-    # operating system.
+    # Act: run with --write and without --verify-with-marko, as everyday use
+    # does, with LF endings requested so the expected bytes are the same on
+    # every operating system.
     exit_code = main([str(markdown_file), "--write", "--line-ending", "lf"])
 
     # Assert: a clean exit, and the paragraph joined on disk, which shows the

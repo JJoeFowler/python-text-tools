@@ -135,7 +135,7 @@ def test_main_with_check_on_folder_lists_every_file_that_needs_joins(
 
 
 def test_main_with_check_when_only_line_endings_differ_returns_zero(
-    tmp_path: Path,
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A file whose only difference is its line endings passes the check.
 
@@ -146,8 +146,17 @@ def test_main_with_check_when_only_line_endings_differ_returns_zero(
     a line ending is asked for explicitly, which is the only way a file with
     nothing to join can still be reported as changing, the check must pass.
 
+    Self-review of pull request 7: the test first checked only the exit code
+    and the bytes, so it would also have passed if the file had never been
+    reported as changing at all, for example if the Arrange step stopped
+    producing a line-endings-only file. It now also asserts the
+    line-endings-only report, so the case it claims to test is shown to
+    happen. It passed before and after that change: it guards behavior that
+    already worked.
+
     Args:
         tmp_path: A temporary folder provided by pytest.
+        capsys: pytest's tool for capturing printed output.
     """
     # Arrange: a CRLF file with nothing to join, two separate paragraphs, so
     # its line endings are the only thing --line-ending lf would change.
@@ -158,8 +167,12 @@ def test_main_with_check_when_only_line_endings_differ_returns_zero(
     # reports a file like this as changing at all.
     exit_code = main([str(markdown_file), "--check", "--line-ending", "lf"])
 
-    # Assert: exit code 0, and the file still has its CRLF endings, because
-    # --check writes nothing even when line endings would change.
+    # Assert: the file was reported as changing only in its line endings,
+    # which proves the case under test happened, and yet the exit code is 0
+    # and the file still has its CRLF endings, because --check counts only
+    # joins and writes nothing even when line endings would change.
+    printed_output = capsys.readouterr().out
+    assert f"Would change line endings only: {markdown_file}" in printed_output
     assert exit_code == 0
     assert (
         markdown_file.read_bytes() == b"First paragraph.\r\n\r\nSecond paragraph.\r\n"
@@ -167,7 +180,7 @@ def test_main_with_check_when_only_line_endings_differ_returns_zero(
 
 
 def test_main_with_check_when_a_path_is_skipped_returns_one_not_three(
-    tmp_path: Path,
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A path that can't be processed outranks files that need unwrapping.
 
@@ -178,8 +191,16 @@ def test_main_with_check_when_a_path_is_skipped_returns_one_not_three(
     unwrapping" result, and fixing the wrapped files would leave the job
     passing with a file it never looked at.
 
+    Self-review of pull request 7: the test first checked only the exit code,
+    so it couldn't show that the wrapped file was actually found, which is
+    what makes 3 a real alternative here, or that the closing line names both
+    failures. It now asserts both. The closing-line assertion failed before
+    the fix for Copilot's finding on that line, which printed only "Check
+    failed: 1 file(s) need unwrapping.", and passes after it.
+
     Args:
         tmp_path: A temporary folder provided by pytest.
+        capsys: pytest's tool for capturing printed output.
     """
     # Arrange: one wrapped file, which on its own would give code 3, and a
     # path that doesn't exist, which on its own would give code 1.
@@ -190,8 +211,52 @@ def test_main_with_check_when_a_path_is_skipped_returns_one_not_three(
     # Act: check both in one run, so the two results have to be combined.
     exit_code = main([str(wrapped_file), str(missing_file), "--check"])
 
-    # Assert: exit code 1, the code for a path that couldn't be processed.
+    # Assert: the wrapped file was found and reported, so 3 was a real
+    # possibility; yet the exit code is 1, and the closing line names both
+    # failures, the skipped path first, so it agrees with that exit code.
+    printed_output = capsys.readouterr().out
+    assert f"Would unwrap 1 line break: {wrapped_file}" in printed_output
     assert exit_code == 1
+    assert (
+        "Check failed: 1 path(s) couldn't be processed and 1 file(s) need "
+        "unwrapping. No files were changed." in printed_output
+    )
+
+
+def test_main_with_check_when_only_a_skipped_path_fails_reports_check_failed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A skipped path makes the closing line say the check failed, not passed.
+
+    Copilot's review of pull request 7, comment on unwrap_markdown.py: with a
+    skipped path and no file needing joins, the closing line said "Check
+    passed" while the run exited with code 1. A CI log would then claim
+    success above a failed step, and a reader skimming the log, rather than
+    the exit code, would trust the wrong one. The closing line must agree with
+    the exit code. This test breaks on that output: "Check passed: no file
+    needs unwrapping." printed alongside exit code 1.
+
+    Args:
+        tmp_path: A temporary folder provided by pytest.
+        capsys: pytest's tool for capturing printed output.
+    """
+    # Arrange: one clean file, so nothing needs joins and only the skipped
+    # path can make the check fail, and a path that doesn't exist, which is
+    # skipped.
+    clean_file = tmp_path / "clean.md"
+    clean_file.write_bytes(b"already one line\n")
+    missing_file = tmp_path / "missing.md"
+
+    # Act: check both in one run, as a workflow given a stale path would.
+    exit_code = main([str(clean_file), str(missing_file), "--check"])
+
+    # Assert: exit code 1, a closing line that says the check failed because
+    # of the skipped path, and no "Check passed" anywhere, which rules out an
+    # implementation that only counts files needing joins.
+    assert exit_code == 1
+    printed_output = capsys.readouterr().out
+    assert "Check failed: 1 path(s) couldn't be processed." in printed_output
+    assert "Check passed" not in printed_output
 
 
 def test_main_with_check_and_write_exits_with_two_before_touching_files(

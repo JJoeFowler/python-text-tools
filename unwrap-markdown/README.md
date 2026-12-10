@@ -58,7 +58,7 @@ python unwrap-markdown/src/unwrap_markdown.py docs/ --check
 
 ### Checking in CI
 
-A dry run exits with code `0` whenever every file could be read, even when files would change, so it can't fail a pull request. `--check` can: it reports each file exactly as a dry run does, writes nothing, ends with "Check passed" or "Check failed" and the number of files that need unwrapping, and exits with code `3` if any file has lines to join. Code `3` is kept apart from `1`, so a workflow can tell "these documents need unwrapping" from "the tool couldn't process a path". If both happen in one run, the exit code is `1`, because a path that couldn't be processed wasn't checked.
+A dry run exits with code `0` whenever every file could be read, even when files would change, so it can't fail a pull request. `--check` can: it reports each file exactly as a dry run does, writes nothing, ends with "Check passed" or "Check failed", giving the number of files that need unwrapping and of paths that couldn't be processed, and exits with code `3` if any file has lines to join. Code `3` is kept apart from `1`, so a workflow can tell "these documents need unwrapping" from "the tool couldn't process a path". If both happen in one run, the exit code is `1`, because a path that couldn't be processed wasn't checked.
 
 Only joins fail the check. A file whose only change would be its line endings, which an explicit `--line-ending` can cause, passes, because Git can check the same commit out with LF on one machine and CRLF on another, and the check must give the same answer on both. Other options apply as usual: `--show-diff` prints what would change into the job's log, and `--join-trailing-space-breaks` makes two-space breaks count as lines to join.
 

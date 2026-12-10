@@ -326,10 +326,10 @@ def require_libraries(verify_with_marko: bool) -> None:
     the same check is made for mdurl, after markdown-it-py, whose import
     brings mdurl in.
 
-    marko is needed only with
-    --verify-with-marko, and isn't bundled: the advice is the locked environment,
-    or running without the option. A run without --verify-with-marko never imports
-    marko, so it works wherever marko isn't installed, which is most places.
+    marko is needed only with --verify-with-marko, and isn't bundled: the
+    advice is the locked environment, or running without the option. A run
+    without --verify-with-marko never imports marko, so it works wherever marko
+    isn't installed, which is most places.
 
     main calls this after reading the command line, so --help works without
     the libraries, and before finding or reading any file, so a missing
@@ -343,8 +343,8 @@ def require_libraries(verify_with_marko: bool) -> None:
 
     Raises:
         MissingDependencyError: If markdown-it-py or mdurl can't be imported,
-            or the copy imported isn't the bundled one, or if verify_with_marko is
-            True and marko can't be imported.
+            or the copy imported isn't the bundled one, or if verify_with_marko
+            is True and marko can't be imported.
     """
     bundled_folder = BUNDLED_LIBRARIES_FOLDER.resolve()
     # Each bundled library as its import name and its package name, the one
@@ -891,11 +891,11 @@ def second_reading_signature(text: str, join_trailing_space_breaks: bool) -> obj
     block inside a list item at a blank line, where the CommonMark
     specification, and the marko and pandoc parsers, keep the block going. A
     join approved there would change the document for every renderer that
-    follows the specification. So, with --verify-with-marko, every result is also
-    read with marko, a separate pure-Python CommonMark parser written
-    independently of markdown-it, and a join is kept only if both parsers
-    read the document the same before and after. Two parsers that share a
-    mistake can still both be wrong, but a mistake in one alone is caught.
+    follows the specification. So, with --verify-with-marko, every result is
+    also read with marko, a separate pure-Python CommonMark parser written
+    independently of markdown-it, and a join is kept only if both parsers read
+    the document the same before and after. Two parsers that share a mistake
+    can still both be wrong, but a mistake in one alone is caught.
 
     It's optional because the tool now bundles markdown-it-py 4.3.0, which
     has that fix, and the whole test suite passes on it with this check off:
@@ -921,8 +921,8 @@ def second_reading_signature(text: str, join_trailing_space_breaks: bool) -> obj
         join_trailing_space_breaks: True if hard breaks count as spaces.
 
     Precondition: marko is installed; main checks this first, with
-    require_libraries, when --verify-with-marko is given. Called without it, this
-    raises ImportError.
+    require_libraries, when --verify-with-marko is given. Called without it,
+    this raises ImportError.
 
     Returns:
         A comparable summary of the parsed document.
@@ -978,11 +978,12 @@ def unwrap_lines(
 
     markdown-it-py decides which line breaks are ordinary soft breaks inside
     paragraphs (plan_joins), and the joins are made on the source text
-    (apply_join_plan). Then the result is checked: it must read the same as
-    the original under markdown-it-py (parse_signature), and, if verify_with_marko
+    (apply_join_plan). Then the result is checked: it must read the same as the
+    original under markdown-it-py (parse_signature), and, if verify_with_marko
     is True, also under marko (second_reading_signature), ignoring only the
     soft breaks removed. The checks are a second line of defense, never what
-    allows a join. Without verify_with_marko, marko is never imported or called.
+    allows a join. Without verify_with_marko, marko is never imported or
+    called.
 
     If the check fails, the joins are split in half by paragraph, and each
     half is tried on its own, splitting again as needed, so one disputed
@@ -996,9 +997,10 @@ def unwrap_lines(
         lines: The document's lines, without line endings.
         join_trailing_space_breaks: True if lines ending in two or more spaces
             may be joined.
-        verify_with_marko: True to also require that marko reads each result the
-            same as the original, the --verify-with-marko option. Keyword-only, so
-            a call can't pass it by position and mean something else.
+        verify_with_marko: True to also require that marko reads each result
+            the same as the original, the --verify-with-marko option.
+            Keyword-only, so a call can't pass it by position and mean
+            something else.
 
     Returns:
         The document's lines after joining, in order.
@@ -1016,8 +1018,9 @@ def unwrap_lines(
 
         Both modes return a pair of the same shape, so the comparison and the
         halving below work unchanged in either. The marko summary is None when
-        verify_with_marko is off: None is the same for every text, so it can never
-        make two documents compare as different, and marko is never imported.
+        verify_with_marko is off: None is the same for every text, so it can
+        never make two documents compare as different, and marko is never
+        imported.
 
         Args:
             text: The whole document, with LF line endings, as from
@@ -1025,7 +1028,8 @@ def unwrap_lines(
 
         Returns:
             The markdown-it-py summary (parse_signature), then the marko
-            summary (second_reading_signature), or None without verify_with_marko.
+            summary (second_reading_signature), or None without
+            verify_with_marko.
         """
         primary_signature = parse_signature(text, parser, join_trailing_space_breaks)
         if not verify_with_marko:
@@ -1859,11 +1863,15 @@ def main(command_line_arguments: list[str] | None = None) -> int:
     checks such as a CI job, which read only the exit code. Each file is
     reported exactly as in a dry run, so the log names every file that needs
     unwrapping, and the closing line says whether the check passed or failed
-    in place of the dry-run reminder. Only files with lines to join fail it.
-    A file whose only change would be its line endings, which an explicit
-    --line-ending can cause, passes: Git can check the same commit out with LF
-    on one machine and CRLF on another, and the check must give the same
-    answer on both.
+    in place of the dry-run reminder. Files with lines to join fail it, and so
+    do skipped paths, because the check didn't cover them; the closing line
+    counts both, so it always agrees with the exit code. Trap: deciding the
+    closing line from the files needing joins alone prints "Check passed"
+    above an exit code of 1 when a path was skipped and nothing else was
+    wrong, which an earlier version did. A file whose only change would be
+    its line endings, which an explicit --line-ending can cause, passes: Git
+    can check the same commit out with LF on one machine and CRLF on another,
+    and the check must give the same answer on both.
 
     Args:
         command_line_arguments: The arguments to use instead of the real
@@ -1942,17 +1950,27 @@ def main(command_line_arguments: list[str] | None = None) -> int:
         f"{count(FileOutcome.SKIPPED)} skipped."
     )
     files_needing_joins = count(FileOutcome.UNWRAPPED)
+    skipped_paths = count(FileOutcome.SKIPPED)
     if check_only:
+        # The closing line must agree with the exit code: a CI log that says
+        # "Check passed" above a step that exited with 1 would mislead anyone
+        # who reads the log rather than the status. A skipped path fails the
+        # check, so it is named here as a failure, with any files needing
+        # joins, rather than leaving the line to count joins alone.
+        check_failures: list[str] = []
+        if skipped_paths:
+            check_failures.append(f"{skipped_paths} path(s) couldn't be processed")
         if files_needing_joins:
+            check_failures.append(f"{files_needing_joins} file(s) need unwrapping")
+        if check_failures:
             print(
-                f"Check failed: {files_needing_joins} file(s) need unwrapping. "
-                "No files were changed; run with --write to fix them."
+                f"Check failed: {' and '.join(check_failures)}. No files were changed."
             )
         else:
             print("Check passed: no file needs unwrapping. No files were changed.")
     elif not write_changes:
         print("Dry run: no files were changed. Add --write to apply the changes.")
-    if count(FileOutcome.SKIPPED):
+    if skipped_paths:
         return 1
     if check_only and files_needing_joins:
         return 3
