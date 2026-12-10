@@ -24,9 +24,9 @@ dependencies = [
     # the bundled files with, byte for byte, so upgrading it here means
     # replacing the bundled copy too.
     "markdown-it-py>=4.2,<5",
-    # unwrap-markdown --cross-check: a second, independent CommonMark parser that
-    # checks every result reads the same as the original (MIT; no other
-    # packages). Only that option and the tests need it.
+    # unwrap-markdown --verify-with-marko: a second, independent CommonMark
+    # parser that checks every result reads the same as the original (MIT; no
+    # other packages). Only that option and the tests need it.
     "marko>=2.1,<3",
 ]
 

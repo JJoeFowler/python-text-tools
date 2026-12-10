@@ -354,19 +354,19 @@ def test_main_when_interrupted_has_already_reported_finished_files(
         join_trailing_space_breaks: bool,
         write_changes: bool,
         *,
-        cross_check: bool = False,
+        verify_with_marko: bool = False,
     ) -> unwrap_markdown.FileReport:
         """Process files as usual, but act as if Ctrl+C was pressed on b.md.
 
         It takes the same parameters as the real process_file, since main
-        passes them all, including the keyword-only cross_check.
+        passes them all, including the keyword-only verify_with_marko.
 
         Args:
             file_path: The file to process.
             line_ending_choice: Passed through unchanged.
             join_trailing_space_breaks: Passed through unchanged.
             write_changes: Passed through unchanged.
-            cross_check: Passed through unchanged.
+            verify_with_marko: Passed through unchanged.
 
         Returns:
             The real report, for any file but b.md.
@@ -381,7 +381,7 @@ def test_main_when_interrupted_has_already_reported_finished_files(
             line_ending_choice,
             join_trailing_space_breaks,
             write_changes,
-            cross_check=cross_check,
+            verify_with_marko=verify_with_marko,
         )
 
     monkeypatch.setattr(
