@@ -38,7 +38,7 @@ the source:
    starting with "<" or holding "]:" through the next blank line, inside a
    wiki link, and at lines holding a tab.
 4. Check the result: it must read the same as the original under
-   markdown-it-py, soft breaks aside, and, with --cross-check, also under
+   markdown-it-py, soft breaks aside, and, with --verify-with-marko, also under
    marko, an independent CommonMark parser. Any paragraph whose joins fail
    the check keeps its breaks (unwrap_lines).
 
@@ -58,21 +58,23 @@ the parser version the tests were run against. That pin is what makes the marko
 check safe to leave off by default: markdown-it-py versions before 4.3.0 end an
 HTML block early inside a list item, which only the marko check caught, and
 with 4.3.0 the whole test suite passes with the check off. marko isn't bundled;
-it's needed only for --cross-check, and comes with the locked environment.
+it's needed only for --verify-with-marko, and comes with the locked environment.
 
 By default the script only reports what it would change. Files are written only
 when the --write option is given, and each is replaced safely, through a
-temporary file, so a failure can never leave one half written.
+temporary file, so a failure can never leave one half written. --check is the
+dry run for automated checks: it writes nothing and exits with code 3 if any
+file has lines to join.
 
 Usage, from the repository root, with any Python 3.14 or newer and nothing
 installed:
     python unwrap-markdown/src/unwrap_markdown.py PATH [PATH ...]
-        [--write] [--show-diff]
+        [--write | --check] [--show-diff]
         [--line-ending {native,lf,crlf}] [--join-trailing-space-breaks]
-        [--cross-check]
---cross-check also needs marko, which the locked environment provides:
+        [--verify-with-marko]
+--verify-with-marko also needs marko, which the locked environment provides:
     uv run --locked python unwrap-markdown/src/unwrap_markdown.py PATH ...
-        --cross-check
+        --verify-with-marko
 """
 
 # Annotations are read lazily, so the parser types imported only for type
@@ -290,14 +292,14 @@ class MissingDependencyError(Exception):
     """Raised when a library this run needs can't be imported.
 
     That's the bundled markdown-it-py, which can only be missing if the
-    tool's vendor folder is, or marko, when --cross-check asks for it. The
+    tool's vendor folder is, or marko, when --verify-with-marko asks for it. The
     tool never installs anything itself. The message is a complete sentence
     saying how to fix it, and the command line prints it and exits with code 1
     before touching any file. See require_libraries.
     """
 
 
-def require_libraries(cross_check: bool) -> None:
+def require_libraries(verify_with_marko: bool) -> None:
     """Check that the libraries this run needs can be imported, before any work.
 
     markdown-it-py is always needed, and is bundled, so failing to import it
@@ -325,8 +327,8 @@ def require_libraries(cross_check: bool) -> None:
     brings mdurl in.
 
     marko is needed only with
-    --cross-check, and isn't bundled: the advice is the locked environment,
-    or running without the option. A run without --cross-check never imports
+    --verify-with-marko, and isn't bundled: the advice is the locked environment,
+    or running without the option. A run without --verify-with-marko never imports
     marko, so it works wherever marko isn't installed, which is most places.
 
     main calls this after reading the command line, so --help works without
@@ -336,12 +338,12 @@ def require_libraries(cross_check: bool) -> None:
     for the same reason.
 
     Args:
-        cross_check: True if the run was asked to check every result with
+        verify_with_marko: True if the run was asked to check every result with
             marko too, which makes marko required.
 
     Raises:
         MissingDependencyError: If markdown-it-py or mdurl can't be imported,
-            or the copy imported isn't the bundled one, or if cross_check is
+            or the copy imported isn't the bundled one, or if verify_with_marko is
             True and marko can't be imported.
     """
     bundled_folder = BUNDLED_LIBRARIES_FOLDER.resolve()
@@ -375,17 +377,17 @@ def require_libraries(cross_check: bool) -> None:
                 "repository, with the vendor folder beside its src folder, "
                 "rather than a copy of the script on its own."
             )
-    if not cross_check:
+    if not verify_with_marko:
         return
     try:
         __import__("marko")
     except ImportError as error:
         raise MissingDependencyError(
-            "--cross-check needs the marko library, which isn't installed for "
+            "--verify-with-marko needs the marko library, which isn't installed for "
             "this Python. From the repository root, run 'uv sync --locked' and "
             "then run the tool with 'uv run --locked python "
-            "unwrap-markdown/src/unwrap_markdown.py' and --cross-check, or run "
-            "it without --cross-check, which doesn't need marko."
+            "unwrap-markdown/src/unwrap_markdown.py' and --verify-with-marko, or run "
+            "it without --verify-with-marko, which doesn't need marko."
         ) from error
 
 
@@ -889,7 +891,7 @@ def second_reading_signature(text: str, join_trailing_space_breaks: bool) -> obj
     block inside a list item at a blank line, where the CommonMark
     specification, and the marko and pandoc parsers, keep the block going. A
     join approved there would change the document for every renderer that
-    follows the specification. So, with --cross-check, every result is also
+    follows the specification. So, with --verify-with-marko, every result is also
     read with marko, a separate pure-Python CommonMark parser written
     independently of markdown-it, and a join is kept only if both parsers
     read the document the same before and after. Two parsers that share a
@@ -919,7 +921,7 @@ def second_reading_signature(text: str, join_trailing_space_breaks: bool) -> obj
         join_trailing_space_breaks: True if hard breaks count as spaces.
 
     Precondition: marko is installed; main checks this first, with
-    require_libraries, when --cross-check is given. Called without it, this
+    require_libraries, when --verify-with-marko is given. Called without it, this
     raises ImportError.
 
     Returns:
@@ -967,17 +969,20 @@ def second_reading_signature(text: str, join_trailing_space_breaks: bool) -> obj
 
 
 def unwrap_lines(
-    lines: list[str], join_trailing_space_breaks: bool, *, cross_check: bool = False
+    lines: list[str],
+    join_trailing_space_breaks: bool,
+    *,
+    verify_with_marko: bool = False,
 ) -> list[str]:
     """Join the wrapped lines in a whole Markdown document.
 
     markdown-it-py decides which line breaks are ordinary soft breaks inside
     paragraphs (plan_joins), and the joins are made on the source text
     (apply_join_plan). Then the result is checked: it must read the same as
-    the original under markdown-it-py (parse_signature), and, if cross_check
+    the original under markdown-it-py (parse_signature), and, if verify_with_marko
     is True, also under marko (second_reading_signature), ignoring only the
     soft breaks removed. The checks are a second line of defense, never what
-    allows a join. Without cross_check, marko is never imported or called.
+    allows a join. Without verify_with_marko, marko is never imported or called.
 
     If the check fails, the joins are split in half by paragraph, and each
     half is tried on its own, splitting again as needed, so one disputed
@@ -991,15 +996,15 @@ def unwrap_lines(
         lines: The document's lines, without line endings.
         join_trailing_space_breaks: True if lines ending in two or more spaces
             may be joined.
-        cross_check: True to also require that marko reads each result the
-            same as the original, the --cross-check option. Keyword-only, so
+        verify_with_marko: True to also require that marko reads each result the
+            same as the original, the --verify-with-marko option. Keyword-only, so
             a call can't pass it by position and mean something else.
 
     Returns:
         The document's lines after joining, in order.
 
     Precondition: markdown-it-py can be imported, and marko too when
-    cross_check is True (require_libraries).
+    verify_with_marko is True (require_libraries).
     """
     parser = create_markdown_parser()
     planned_joins = plan_joins(lines, parser, join_trailing_space_breaks)
@@ -1011,7 +1016,7 @@ def unwrap_lines(
 
         Both modes return a pair of the same shape, so the comparison and the
         halving below work unchanged in either. The marko summary is None when
-        cross_check is off: None is the same for every text, so it can never
+        verify_with_marko is off: None is the same for every text, so it can never
         make two documents compare as different, and marko is never imported.
 
         Args:
@@ -1020,10 +1025,10 @@ def unwrap_lines(
 
         Returns:
             The markdown-it-py summary (parse_signature), then the marko
-            summary (second_reading_signature), or None without cross_check.
+            summary (second_reading_signature), or None without verify_with_marko.
         """
         primary_signature = parse_signature(text, parser, join_trailing_space_breaks)
-        if not cross_check:
+        if not verify_with_marko:
             return (primary_signature, None)
         return (
             primary_signature,
@@ -1120,7 +1125,7 @@ def unwrap_text(
     line_ending_choice: str,
     join_trailing_space_breaks: bool,
     *,
-    cross_check: bool = False,
+    verify_with_marko: bool = False,
 ) -> UnwrapResult:
     """Unwrap a whole document and apply the chosen line ending.
 
@@ -1140,8 +1145,8 @@ def unwrap_text(
             LINE_ENDING_CHOICES.
         join_trailing_space_breaks: True if lines ending in two or more spaces
             may be joined.
-        cross_check: True to also check every result with marko, as
-            --cross-check does; see unwrap_lines.
+        verify_with_marko: True to also check every result with marko, as
+            --verify-with-marko does; see unwrap_lines.
 
     Returns:
         The new text, and how many line breaks were joined, not counting any
@@ -1158,7 +1163,7 @@ def unwrap_text(
     """
     original_lines, ends_with_newline = split_into_lines(original_text)
     new_lines = unwrap_lines(
-        original_lines, join_trailing_space_breaks, cross_check=cross_check
+        original_lines, join_trailing_space_breaks, verify_with_marko=verify_with_marko
     )
     # Joining is the only change unwrap_lines makes, so each missing line is
     # exactly one removed line break.
@@ -1355,7 +1360,7 @@ def process_file(
     join_trailing_space_breaks: bool,
     write_changes: bool,
     *,
-    cross_check: bool = False,
+    verify_with_marko: bool = False,
 ) -> FileReport:
     """Unwrap one file, or work out what unwrapping it would do.
 
@@ -1396,8 +1401,8 @@ def process_file(
             may be joined.
         write_changes: True to write the result; False for a dry run, which
             never creates, changes, or replaces any file.
-        cross_check: True to also check every result with marko, as
-            --cross-check does; see unwrap_lines.
+        verify_with_marko: True to also check every result with marko, as
+            --verify-with-marko does; see unwrap_lines.
 
     Returns:
         A report of what happened, or would happen, to the file.
@@ -1439,7 +1444,7 @@ def process_file(
             original_text,
             line_ending_choice,
             join_trailing_space_breaks,
-            cross_check=cross_check,
+            verify_with_marko=verify_with_marko,
         )
     except UnsupportedLineEndingError as line_ending_error:
         return skipped(str(line_ending_error))
@@ -1670,24 +1675,38 @@ def find_markdown_files(input_paths: list[Path]) -> tuple[list[Path], list[FileR
 def build_argument_parser() -> argparse.ArgumentParser:
     """Define the command line, whose options and defaults the README documents.
 
-    The public command line is: one or more paths, as Path objects; --write and
-    --show-diff, both off by default; --line-ending, one of native, lf, or
-    crlf, default native; --join-trailing-space-breaks, off by default; and
-    --cross-check, off by default. Every default that decides whether a file
-    changes is the cautious choice, so a command with no options can never
+    The public command line is: one or more paths, as Path objects; --write,
+    --check, and --show-diff, all off by default, with --write and --check
+    refused together; --line-ending, one of native, lf, or crlf, default
+    native; --join-trailing-space-breaks, off by default; and
+    --verify-with-marko, off by default. Every default that decides whether a
+    file changes is the cautious choice, so a command with no options can never
     change a file: it's a dry run, keeps each file's own line endings when
-    there's nothing to join, and keeps two-space breaks. --cross-check is the
-    exception, off by default although it is the more cautious setting,
+    there's nothing to join, and keeps two-space breaks. --verify-with-marko is
+    the exception, off by default although it is the more cautious setting,
     because it needs marko, which most places running the tool don't have,
     and the bundled markdown-it-py makes it unnecessary for every known input
     (see second_reading_signature). The README and this parser must change
     together.
 
+    --write and --check are a mutually exclusive group, so argparse itself
+    rejects the pair with a usage error naming both. Trap: letting one quietly
+    win would break a promise either way. If --write won, a CI job meant only
+    to check would rewrite its checkout; if --check won, a user who asked for
+    the files to be fixed would find them unchanged after a run that looked
+    successful.
+
+    --check means what formatters such as Black and Ruff mean by it, so it
+    reads correctly in a CI workflow without a trip to the README. No other
+    option should have "check" in its name: the marko option was called
+    --cross-check until it was renamed to --verify-with-marko, with no alias
+    kept, because the two names were easily confused.
+
     Returns:
-        A parser whose parse_args returns a namespace with paths, write,
-        show_diff, line_ending, join_trailing_space_breaks, and cross_check.
-        For --help it
-        prints the help and exits with code 0; for an invalid command line it
+        A parser whose parse_args returns a namespace with paths, write, check,
+        show_diff, line_ending, join_trailing_space_breaks, and
+        verify_with_marko. For --help it prints the help and exits with code
+        0; for an invalid command line, including --write with --check, it
         prints the problem and exits with code 2, by raising SystemExit.
     """
     parser = argparse.ArgumentParser(
@@ -1699,8 +1718,20 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "paths", nargs="+", type=Path, help="Markdown files, or folders to search"
     )
-    parser.add_argument(
+    # A mutually exclusive group makes argparse refuse --write and --check
+    # together, with its own usage error and exit code 2, before any file is
+    # looked at; see the trap in the docstring.
+    write_or_check_group = parser.add_mutually_exclusive_group()
+    write_or_check_group.add_argument(
         "--write", action="store_true", help="change the files (default: dry run)"
+    )
+    write_or_check_group.add_argument(
+        "--check",
+        action="store_true",
+        help=(
+            "change nothing, and exit with code 3 if any file has lines to join; "
+            "for automated checks such as CI"
+        ),
     )
     parser.add_argument(
         "--show-diff",
@@ -1719,10 +1750,10 @@ def build_argument_parser() -> argparse.ArgumentParser:
         help="also join lines that end in two or more spaces",
     )
     parser.add_argument(
-        "--cross-check",
+        "--verify-with-marko",
         action="store_true",
         help=(
-            "also check every result with marko, a second, independent Markdown "
+            "also verify every result with marko, a second, independent Markdown "
             "parser (needs marko installed, as in the locked environment)"
         ),
     )
@@ -1824,6 +1855,16 @@ def main(command_line_arguments: list[str] | None = None) -> int:
     the others. The run isn't all-or-nothing: an interrupt or unexpected error
     can stop it after some files have been written.
 
+    --check is a dry run whose exit code reports the result, for automated
+    checks such as a CI job, which read only the exit code. Each file is
+    reported exactly as in a dry run, so the log names every file that needs
+    unwrapping, and the closing line says whether the check passed or failed
+    in place of the dry-run reminder. Only files with lines to join fail it.
+    A file whose only change would be its line endings, which an explicit
+    --line-ending can cause, passes: Git can check the same commit out with LF
+    on one machine and CRLF on another, and the check must give the same
+    answer on both.
+
     Args:
         command_line_arguments: The arguments to use instead of the real
             command line, for tests. None means use the real command line.
@@ -1832,15 +1873,22 @@ def main(command_line_arguments: list[str] | None = None) -> int:
         0 if every selected and named path was processed, including when
         nothing needed changing; 1 if any was skipped, or if a library the run
         needs is missing (see require_libraries), in which case nothing is
-        processed. --help exits with code
-        0, and an invalid command line with code 2, by raising SystemExit.
+        processed; 3 with --check, if every path was processed and at least
+        one file has lines to join. 1 outranks 3: a skipped path means the
+        check didn't cover everything, and reporting 3 would hide that behind
+        an ordinary result, so fixing the wrapped files would leave the run
+        passing with a file never examined. --help exits with code 0, and an
+        invalid command line with code 2, by raising SystemExit.
     """
     parsed_arguments = build_argument_parser().parse_args(command_line_arguments)
     try:
-        require_libraries(parsed_arguments.cross_check)
+        require_libraries(parsed_arguments.verify_with_marko)
     except MissingDependencyError as error:
         print(error, file=sys.stderr)
         return 1
+    check_only: bool = parsed_arguments.check
+    # --check never writes; argparse has already refused it alongside --write,
+    # so write_changes is False whenever check_only is True.
     write_changes: bool = parsed_arguments.write
     reports: list[FileReport] = []
 
@@ -1872,7 +1920,7 @@ def main(command_line_arguments: list[str] | None = None) -> int:
                 parsed_arguments.line_ending,
                 parsed_arguments.join_trailing_space_breaks,
                 write_changes,
-                cross_check=parsed_arguments.cross_check,
+                verify_with_marko=parsed_arguments.verify_with_marko,
             )
         )
 
@@ -1893,9 +1941,22 @@ def main(command_line_arguments: list[str] | None = None) -> int:
         f"{count(FileOutcome.UNCHANGED)} unchanged, "
         f"{count(FileOutcome.SKIPPED)} skipped."
     )
-    if not write_changes:
+    files_needing_joins = count(FileOutcome.UNWRAPPED)
+    if check_only:
+        if files_needing_joins:
+            print(
+                f"Check failed: {files_needing_joins} file(s) need unwrapping. "
+                "No files were changed; run with --write to fix them."
+            )
+        else:
+            print("Check passed: no file needs unwrapping. No files were changed.")
+    elif not write_changes:
         print("Dry run: no files were changed. Add --write to apply the changes.")
-    return 1 if count(FileOutcome.SKIPPED) else 0
+    if count(FileOutcome.SKIPPED):
+        return 1
+    if check_only and files_needing_joins:
+        return 3
+    return 0
 
 
 if __name__ == "__main__":

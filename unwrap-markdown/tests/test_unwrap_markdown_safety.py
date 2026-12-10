@@ -1765,13 +1765,13 @@ def test_markdown_it_py_when_list_item_holds_html_with_blank_line_keeps_one_bloc
     assert "paragraph_open" not in token_types[token_types.index("html_block") :]
 
 
-def test_unwrap_text_without_cross_check_never_reads_with_marko(
+def test_unwrap_text_without_verify_with_marko_never_reads_with_marko(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An ordinary run never calls the marko check, so it never needs marko.
 
     The default run relies on the bundled markdown-it-py alone; marko re-reads
-    results only when --cross-check asks for it. If the default path still
+    results only when --verify-with-marko asks for it. If the default path still
     called the marko check, the tool would again fail wherever marko isn't
     installed, which is the situation this change exists to fix, and every
     run would take about three times as long. This failed before the change,
@@ -1782,7 +1782,7 @@ def test_unwrap_text_without_cross_check_never_reads_with_marko(
     # ever called, and hide marko itself, so either route to it is caught.
     def fail_if_called(text: str, join_trailing_space_breaks: bool) -> object:
         """Stand in for the marko check, failing the test if it's called."""
-        raise AssertionError("the marko check ran without --cross-check")
+        raise AssertionError("the marko check ran without --verify-with-marko")
 
     monkeypatch.setattr(unwrap_markdown, "second_reading_signature", fail_if_called)
     monkeypatch.setitem(sys.modules, "marko", None)
@@ -1797,18 +1797,18 @@ def test_unwrap_text_without_cross_check_never_reads_with_marko(
     assert result.line_breaks_removed == 1
 
 
-def test_unwrap_text_with_cross_check_when_marko_disagrees_keeps_the_breaks(
+def test_unwrap_text_with_verify_with_marko_when_marko_disagrees_keeps_the_breaks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With --cross-check, a join marko reads differently is refused.
+    """With --verify-with-marko, a join marko reads differently is refused.
 
-    The cross-check exists to catch a bug in markdown-it-py that marko doesn't
+    The marko verification exists to catch a bug in markdown-it-py that marko doesn't
     share. No such disagreement is known with the bundled 4.3.0, so the test
     simulates one: the marko check is replaced by a summary that changes
     whenever the text does, so marko "disagrees" with every join. If the
     option were accepted but never reached the check, the paragraph would be
     joined anyway, which is the wiring mistake this test catches. It failed
-    before the change, when unwrap_text had no cross_check option.
+    before the change, when unwrap_text had no verify_with_marko option.
     """
 
     # Arrange: a marko check that reads any changed text as a different
@@ -1829,8 +1829,8 @@ def test_unwrap_text_with_cross_check_when_marko_disagrees_keeps_the_breaks(
         unwrap_markdown, "second_reading_signature", disagree_with_every_change
     )
 
-    # Act: unwrap it with the cross-check turned on.
-    result = unwrap_text("first\nsecond\n", "lf", False, cross_check=True)
+    # Act: unwrap it with the marko verification turned on.
+    result = unwrap_text("first\nsecond\n", "lf", False, verify_with_marko=True)
 
     # Assert: the text is unchanged and nothing was joined, because the check
     # vetoed the only join; the test above shows the same input is joined
@@ -1839,36 +1839,36 @@ def test_unwrap_text_with_cross_check_when_marko_disagrees_keeps_the_breaks(
     assert result.line_breaks_removed == 0
 
 
-def test_unwrap_text_with_cross_check_on_mixed_document_gives_same_result() -> None:
-    """The cross-check changes nothing on real documents, it only confirms them.
+def test_unwrap_text_with_verify_with_marko_on_mixed_document_gives_same_result() -> (
+    None
+):
+    """The marko verification changes nothing on real documents, it only confirms them.
 
     With the bundled markdown-it-py 4.3.0, marko agrees with every join the
     tool makes: the whole test suite passed with the check switched off, and,
     with it forced on, every test of the tool's output still passed. This test
     keeps that true on the repository's broadest fixture, a document mixing
     front matter, headings, lists, quotes, hard breaks, code, a table, link
-    definitions, and HTML, so that someone who turns --cross-check on gets the
+    definitions, and HTML, so that someone who turns --verify-with-marko on gets the
     same output, and a disagreement between the two parsers shows up as a
     failure here, worth investigating, rather than as a silent difference in
     users' files. It failed before the change only because unwrap_text had no
-    cross_check option; it is a guard, not a bug fix.
+    verify_with_marko option; it is a guard, not a bug fix.
     """
     # Arrange: the mixed fixture, read as bytes and decoded, so its line
     # endings and every other character arrive exactly as stored, and its
-    # result in the default mode, the baseline the cross-check must match.
+    # result in the default mode, the baseline the marko verification must match.
     fixture_path = Path(__file__).parent / "fixtures" / "mixed-document-before.md"
     fixture_text = fixture_path.read_bytes().decode("utf-8")
     default_result = unwrap_text(fixture_text, "lf", False)
 
-    # Act: unwrap the same document with the cross-check turned on.
-    cross_checked_result = unwrap_text(fixture_text, "lf", False, cross_check=True)
+    # Act: unwrap the same document with the marko verification turned on.
+    verified_result = unwrap_text(fixture_text, "lf", False, verify_with_marko=True)
 
     # Assert: the same text and the same number of joins, and at least one
     # join, so the comparison isn't between two untouched documents.
-    assert cross_checked_result.new_text == default_result.new_text
-    assert (
-        cross_checked_result.line_breaks_removed == default_result.line_breaks_removed
-    )
+    assert verified_result.new_text == default_result.new_text
+    assert verified_result.line_breaks_removed == default_result.line_breaks_removed
     assert default_result.line_breaks_removed > 0
 
 
